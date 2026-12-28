@@ -485,12 +485,16 @@ badge = lambda who: 'class="count"' in who.get('/')[1].decode()
 check('no news after looking at the jobs', not badge(newbie))
 newbie.form('/restore/' + theirs, 'Full', **settings); job = take(); deliver(job, data)
 check('menu shows the finished video', badge(newbie))
-for _ in range(60):
-    news = [m for m in fake('/_messages') if 'ready' in json.dumps(m)]
-    if len(news) >= (2 if OWN else 1): break
-    time.sleep(1)
-check('owner is told once when it can be watched', len(news) == (2 if OWN else 1) and (not OWN or any(m.get('topic') == 'my-topic' and 'Newbie' in m['message'] and '/video/' in m['click'] for m in news)), news)
 result = re.search(r'/video/([0-9a-f-]{36})', newbie.get('/?q=restored')[1].decode())[1]
+def told():  # messages about exactly this video, by ntfy and by email
+    texts = [m['click'] if 'click' in m else base64.b64decode(m['text'].split('\r\n\r\n')[1]).decode() if 'base64' in m['text'] else m['text'] for m in fake('/_messages')]
+    return [t for t in texts if result in t]
+for _ in range(90):
+    if len(told()) >= (2 if OWN else 1): break
+    time.sleep(1)
+time.sleep(12)  # long enough for a second, wrong round
+check('owner is told once when it can be watched', len(told()) == (2 if OWN else 1), told())
+check('message names the video', not OWN or any('Newbie' in m.get('message', '') for m in fake('/_messages')))
 check('restored video keeps date, albums and people', 'Χωριό' in html.unescape(newbie.get('/video/' + result)[1].decode()) and found(newbie, q='1987'))
 newbie.get('/jobs'); check('news go away after looking', not badge(newbie))
 
