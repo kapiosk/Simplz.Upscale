@@ -1,0 +1,19 @@
+bin/
+obj/
+.vs/
+*.user
+
+# Video2X is downloaded, not committed (see README)
+tools/
+
+# Intermediate segments and all video
+work/
+*.mkv
+*.mp4
+*.m4v
+
+# Your own list of videos (copy jobs.example.json)
+jobs.json
+
+# Passwords and keys
+.env

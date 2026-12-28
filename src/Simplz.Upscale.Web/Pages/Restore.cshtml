@@ -1,0 +1,48 @@
+@page "/restore/{id:guid}"
+@model RestoreModel
+@using Simplz.Upscale.Web.Restore
+@{ var video = Model.Video; var s = Model.Settings; ViewData["Title"] = "Restore " + video.Title; }
+<h1>Restore “@video.Title”</h1>
+<p class="hint">Your original is kept. The result is added to your library as a separate video.</p>
+<div class="columns">
+    <form method="post" class="stack" id="restore">
+        <fieldset>
+            <legend>Start from</legend>
+            <div class="presets">
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Tape)" checked="@(s == RestoreSettings.Tape)"><span>Old video tape<small>Gentle colour, less noise, cleaner sound</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Film)" checked="@(s == RestoreSettings.Film)"><span>Faded film<small>Strong colour correction, scene by scene</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.UpscaleOnly)" checked="@(s == RestoreSettings.UpscaleOnly)"><span>Sharpen only<small>Larger, clearer picture; colours unchanged</small></span></label>
+            </div>
+        </fieldset>
+        <details open="@(Model.Custom)">
+            <summary>Fine-tune</summary>
+            <fieldset>
+                <label>Colour correction <output></output><input type="range" name="Settings.Colour" min="0" max="100" value="@s.Colour" data-unit="%"></label>
+                <label>Brighten <output></output><input type="range" name="Settings.Brighten" min="0" max="50" value="@s.Brighten" data-unit="%"></label>
+                <label>Colour strength <output></output><input type="range" name="Settings.Saturation" min="50" max="150" value="@s.Saturation" data-unit="%"></label>
+                <label>AI detail <output></output><input type="range" name="Settings.Detail" min="0" max="100" value="@s.Detail" data-unit="%"><small>Above about 60% faces can start to look drawn</small></label>
+                <label>Noise removal
+                    <select name="Settings.Noise">@foreach (var (n, i) in new[] { "Light", "Medium", "Strong", "Very strong" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Noise == i)">@n</option> }</select></label>
+                <label>Sound
+                    <select name="Settings.Sound">@foreach (var (n, i) in new[] { "Leave as it is", "Light clean-up", "Strong clean-up" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Sound == i)">@n</option> }</select></label>
+                <div>
+                    <strong>Trim damaged edges</strong><small>In pixels of the original (@video.Width × @video.Height)</small>
+                    <div class="trim">
+                        <label>Left <input type="number" name="Settings.Left" min="0" max="@(video.Width / 4)" value="@s.Left"></label>
+                        <label>Top <input type="number" name="Settings.Top" min="0" max="@(video.Height / 4)" value="@s.Top"></label>
+                        <label>Right <input type="number" name="Settings.Right" min="0" max="@(video.Width / 4)" value="@s.Right"></label>
+                        <label>Bottom <input type="number" name="Settings.Bottom" min="0" max="@(video.Height / 4)" value="@s.Bottom"></label>
+                    </div>
+                </div>
+            </fieldset>
+        </details>
+        <label>Preview from <output></output><input type="range" name="at" min="0" max="@Model.LastStart" value="@Model.At" data-time></label>
+        @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+        <div class="row">
+            <button asp-page-handler="Preview">Preview 10 seconds</button>
+            <button asp-page-handler="Full" class="secondary">Restore whole video</button>
+        </div>
+    </form>
+    <section id="jobs" data-refresh="/restore/@video.Id?handler=Jobs" aria-live="polite"><partial name="_Jobs" model="Model.View" /></section>
+</div>
+@section Scripts { <script src="/restore.js" asp-append-version="true" defer></script><script src="/jobs.js" asp-append-version="true" defer></script> }

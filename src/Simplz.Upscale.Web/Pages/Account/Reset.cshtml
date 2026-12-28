@@ -1,0 +1,9 @@
+@page
+@model ResetModel
+@{ ViewData["Title"] = "New password"; }
+<form method="post" class="stack narrow">
+    <h1>Choose a new password</h1>
+    <label>New password <input name="password" type="password" minlength="10" autocomplete="new-password" required><small>At least 10 characters</small></label>
+    @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+    <button>Save password</button>
+</form>

@@ -1,0 +1,41 @@
+@page
+@model StorageModel
+@{ ViewData["Title"] = "Storage"; var f = Model.Input; }
+<p><a href="/account/profile">Account</a></p>
+<h1>Where your videos are kept</h1>
+<p class="hint">You can keep your videos in your own S3 bucket, at Amazon or any S3-compatible service. Videos you already have stay where they are.</p>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+<div class="share">
+    <strong>This app's storage</strong>
+    <small>@Model.Videos(Model.SharedCount) · @(Model.Storages.Exists(s => s.IsCurrent) ? "Not used for new videos" : "New videos go here")</small>
+    @if (Model.Storages.Exists(s => s.IsCurrent))
+    {
+        <form method="post" asp-page-handler="Use"><button class="link">Use for new videos</button></form>
+    }
+</div>
+@foreach (var s in Model.Storages)
+{
+    <div class="share">
+        <strong>@s.Bucket</strong>
+        <small>@(s.Endpoint == "" ? "Amazon S3" : new Uri(s.Endpoint).Authority) · @s.Region</small>
+        <small>@Model.Videos(Model.Counts.GetValueOrDefault(s.Id)) · @(s.IsCurrent ? "New videos go here" : "Not used for new videos")</small>
+        <div class="row">
+            @if (!s.IsCurrent) { <form method="post" asp-page-handler="Use" asp-route-id="@s.Id"><button class="link">Use for new videos</button></form> }
+            @if (!Model.Counts.ContainsKey(s.Id))
+            {
+                <form method="post" asp-page-handler="Remove" asp-route-id="@s.Id"><button class="link danger">Disconnect</button></form>
+            }
+        </div>
+    </div>
+}
+<form method="post" class="stack narrow" autocomplete="off">
+    <h2>Connect a bucket</h2>
+    <p class="hint">Create a private bucket and a key that can only use that bucket: list, read, write and delete. To replace the keys of a bucket above, enter the same address and bucket again.</p>
+    <label>Address <input name="Input.Endpoint" value="@f.Endpoint" maxlength="200" placeholder="https://s3.example.com"><small>Leave empty for Amazon S3</small></label>
+    <label>Region <input name="Input.Region" value="@f.Region" maxlength="40" required placeholder="us-east-1"></label>
+    <label>Bucket <input name="Input.Bucket" value="@f.Bucket" maxlength="63" required></label>
+    <label>Access key <input name="Input.AccessKey" value="@f.AccessKey" maxlength="200" required></label>
+    <label>Secret key <input name="Input.SecretKey" type="password" maxlength="200" autocomplete="new-password" required><small>Kept encrypted and never shown again</small></label>
+    @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+    <button>Test and connect</button>
+</form>

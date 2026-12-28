@@ -1,0 +1,109 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Data;
+using Simplz.Upscale.Web.Storage;
+
+namespace Simplz.Upscale.Web.Media;
+
+/// <summary>Uploads arrive in pieces, so large files survive a dropped connection.</summary>
+public static class Uploads
+{
+    public const int PartSize = 16 * 1024 * 1024;
+
+    public sealed record Start(string FileName, long Size);
+
+    public static void MapUploads(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/uploads").RequireAuthorization().AddEndpointFilter(async (context, next) =>
+        {
+            try { return await next(context); }
+            catch (Exception e) when (e is Amazon.Runtime.AmazonServiceException or HttpRequestException)
+            {
+                app.Logger.LogWarning("Storage refused an upload: {Message}", e.Message);
+                return Results.Text("The storage did not accept the file. If you use your own, check it on the Account page.", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+        api.MapPost("", Begin);
+        api.MapPut("{id:guid}/parts/{number:int}", Part).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(PartSize));
+        api.MapPost("{id:guid}/complete", Complete);
+    }
+
+    public static int PartCount(long size) => (int)((size + PartSize - 1) / PartSize);
+
+    private static async Task<IResult> Begin(Start start, ClaimsPrincipal user, AppDb db, Credits credits, Stores stores, IConfiguration config, CancellationToken ct)
+    {
+        var limit = config.GetValue("MaxUploadGB", 20L) * 1024 * 1024 * 1024;
+        var name = Path.GetFileName(start.FileName ?? "").Trim();
+        if (name.Length is 0 or > 200) return Results.BadRequest("The file needs a name of at most 200 characters.");
+        if (start.Size <= 0 || start.Size > limit) return Results.BadRequest($"The file is empty or larger than {limit >> 30} GB.");
+
+        // Picking the same file again continues where it stopped.
+        var owner = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var video = await db.Videos.Include(v => v.Parts).FirstOrDefaultAsync(v =>
+            v.OwnerId == owner && v.Status == VideoStatus.Uploading && v.SourceId == null && v.FileName == name && v.Size == start.Size, ct);
+        if (video is null)
+        {
+            video = new Video
+            {
+                Id = Guid.NewGuid(), OwnerId = owner, FileName = name, Title = Path.GetFileNameWithoutExtension(name), Size = start.Size,
+                StorageId = await Stores.CurrentAsync(db, owner, ct), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
+            };
+            if (video.StorageId is null && Credits.StorageLimit(await db.Users.FirstAsync(u => u.Id == owner, ct), await credits.PolicyAsync(ct)) is { } gigabytes &&
+                await db.Videos.Where(v => v.OwnerId == owner && v.StorageId == null).SumAsync(v => v.Size, ct) + start.Size > gigabytes * (1L << 30))
+                return Results.BadRequest($"This would go over your {gigabytes} GB of storage. Delete something, or connect your own storage on the Account page.");
+            video.UploadHandle = await (await stores.OfAsync(video, ct)).BeginUploadAsync(video.OriginalPath, ct);
+            db.Videos.Add(video);
+            await db.SaveChangesAsync(ct);
+        }
+        return Results.Ok(new { video.Id, PartSize, Parts = PartCount(video.Size), Have = video.Parts.Select(p => p.Number) });
+    }
+
+    private static Task<Video?> Mine(AppDb db, Guid id, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var owner = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        return db.Videos.FirstOrDefaultAsync(v => v.Id == id && v.OwnerId == owner && v.Status == VideoStatus.Uploading, ct);
+    }
+
+    private static async Task<IResult> Part(Guid id, int number, HttpRequest request, ClaimsPrincipal user, AppDb db, Stores stores, CancellationToken ct)
+    {
+        return await Mine(db, id, user, ct) is { } video ? await SavePartAsync(video, number, request, db, stores, ct) : Results.NotFound();
+    }
+
+    public static async Task<IResult> SavePartAsync(Video video, int number, HttpRequest request, AppDb db, Stores stores, CancellationToken ct)
+    {
+        var count = PartCount(video.Size);
+        if (number < 1 || number > count) return Results.BadRequest("No such part.");
+
+        var expected = number < count ? PartSize : video.Size - (long)PartSize * (count - 1);
+        if (request.ContentLength != expected) return Results.BadRequest($"Part {number} must be {expected} bytes.");
+        using var data = new MemoryStream((int)expected);
+        await request.Body.CopyToAsync(data, ct);
+        if (data.Length != expected) return Results.BadRequest("The part arrived incomplete.");
+        data.Position = 0;
+
+        var tag = await (await stores.OfAsync(video, ct)).UploadPartAsync(video.OriginalPath, video.UploadHandle, number, data, ct);
+        await db.Parts.Where(p => p.VideoId == video.Id && p.Number == number).ExecuteDeleteAsync(ct);
+        db.Parts.Add(new VideoPart { VideoId = video.Id, Number = number, Tag = tag });
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Complete(Guid id, ClaimsPrincipal user, AppDb db, Stores stores, Processor processor, CancellationToken ct)
+    {
+        return await Mine(db, id, user, ct) is { } video ? await FinishAsync(video, db, stores, processor, ct) : Results.NotFound();
+    }
+
+    public static async Task<IResult> FinishAsync(Video video, AppDb db, Stores stores, Processor processor, CancellationToken ct)
+    {
+        var parts = await db.Parts.Where(p => p.VideoId == video.Id).OrderBy(p => p.Number).ToListAsync(ct);
+        if (parts.Count != PartCount(video.Size)) return Results.Conflict("Some parts are still missing.");
+
+        await (await stores.OfAsync(video, ct)).CompleteUploadAsync(video.OriginalPath, video.UploadHandle, [.. parts.Select(p => (p.Number, p.Tag))], ct);
+        video.Status = VideoStatus.Queued;
+        db.Parts.RemoveRange(parts);
+        await db.SaveChangesAsync(ct);
+        processor.Wake();
+        return Results.Ok(new { video.Id });
+    }
+}

@@ -1,0 +1,29 @@
+@model List<IndexModel.Card>
+<ul class="grid">
+    @foreach (var card in Model)
+    {
+        <li>
+            <a href="/video/@card.Video.Id">
+                <div class="thumb">
+                    @if (card.Video.Status == VideoStatus.Ready)
+                    {
+                        <img src="/media/@card.Ticket/poster.jpg" alt="" loading="lazy">
+                        <span class="length">@Show.Length(card.Video.Duration)</span>
+                    }
+                    else
+                    {
+                        <span class="state" data-pending="@(card.Video.Status is VideoStatus.Queued or VideoStatus.Processing ? "true" : "false")">@(card.Video.Status switch
+                        {
+                            VideoStatus.Uploading => "Upload unfinished",
+                            VideoStatus.Queued => "Waiting",
+                            VideoStatus.Processing => "Preparing…",
+                            _ => "Could not be prepared"
+                        })</span>
+                    }
+                </div>
+                <strong>@card.Video.Title</strong>
+                <small>@card.Note</small>
+            </a>
+        </li>
+    }
+</ul>

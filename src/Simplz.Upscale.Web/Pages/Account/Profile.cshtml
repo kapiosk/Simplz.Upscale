@@ -1,0 +1,49 @@
+@page
+@model ProfileModel
+@{ ViewData["Title"] = "Account"; }
+<h1>Account</h1>
+<p class="hint">Signed in as @User.Identity!.Name</p>
+<form method="post" class="stack narrow">
+    <h2>Change password</h2>
+    <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="password" type="password" minlength="10" autocomplete="new-password" required><small>At least 10 characters</small></label>
+    @if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+    <button>Change password</button>
+</form>
+<section>
+    <h2>Processing minutes</h2>
+    <p class="hint">See what you have used, and invite others when that is allowed here.</p>
+    <a class="button secondary" href="/account/minutes">Show minutes</a>
+</section>
+<section>
+    <h2>Storage</h2>
+    <p class="hint">Keep your videos in your own S3 bucket instead of this app's storage.</p>
+    <a class="button secondary" href="/account/storage">Choose storage</a>
+</section>
+<section id="tokens">
+    <h2>Connect Claude</h2>
+    <p class="hint">An access token lets Claude, or another MCP program, use this library as you. Treat it like a password.</p>
+    @if (Model.NewToken is not null)
+    {
+        <div class="share" role="status">
+            <strong>Your new token</strong><small>Copy it now. It is not shown again.</small>
+            <div class="copy"><input readonly aria-label="New access token" value="@Model.NewToken"><button type="button" class="secondary" data-copy>Copy</button></div>
+            <small>To add it to Claude Code, run this in a terminal:</small>
+            <div class="copy"><input readonly aria-label="Command for Claude Code" value="@Model.Command"><button type="button" class="secondary" data-copy>Copy</button></div>
+        </div>
+    }
+    <form method="post" asp-page-handler="Token" class="stack narrow">
+        <label>Name <input name="name" maxlength="80" placeholder="Claude on my PC" required></label>
+        <label class="check"><input type="checkbox" name="canChange" value="true"> Allow changes: start restorations and manage shares</label>
+        <button>Create token</button>
+    </form>
+    @foreach (var token in Model.Tokens)
+    {
+        <div class="share">
+            <strong>@token.Name</strong>
+            <small>@(token.CanChange ? "Can make changes" : "Read-only") · @(token.LastUsed is { } used ? $"Last used {used:d MMM yyyy}" : "Never used")</small>
+            <form method="post" asp-page-handler="RemoveToken" asp-route-id="@token.Id"><button class="link danger">Remove token</button></form>
+        </div>
+    }
+</section>
+@section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

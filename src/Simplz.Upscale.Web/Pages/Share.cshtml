@@ -1,0 +1,32 @@
+@page "/s/{token}"
+@model ShareModel
+@{ ViewData["Public"] = true; ViewData["Title"] = Model.Player is null ? "Shared video" : Model.Link!.Video!.Title; }
+@if (Model.Link is null)
+{
+    <h1>This link no longer works</h1>
+    <p>It may have expired or been removed. Ask the person who sent it for a new one.</p>
+}
+else if (Model.Player is null)
+{
+    <form method="post" class="stack narrow">
+        <h1>This video needs a password</h1>
+        <label>Password <input name="password" type="password" autocomplete="off" required autofocus></label>
+        @if (Model.Wrong) { <p class="error" role="alert">That password is not right.</p> }
+        <button>Watch</button>
+    </form>
+}
+else
+{
+    <h1>@Model.Link.Video!.Title</h1>
+    <partial name="_Player" model="Model.Player" />
+    <p class="facts">@Show.Length(Model.Link.Video.Duration) · Shared by @Model.Link.Video.Owner!.DisplayName
+        @if (Model.Player.Download) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+    </p>
+}
+@section Scripts {
+    @if (Model.Player is not null)
+    {
+        <script src="/hls.light.min.js" asp-append-version="true" defer></script>
+        <script src="/player.js" asp-append-version="true" defer></script>
+    }
+}

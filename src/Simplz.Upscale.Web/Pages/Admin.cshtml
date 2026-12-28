@@ -1,0 +1,57 @@
+@page "/admin"
+@model AdminModel
+@{ ViewData["Title"] = "Admin"; var p = Model.Policy; }
+<h1>Admin</h1>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+@if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+<dl class="figures">
+    <div><dt>Accounts</dt><dd>@Model.People.Count</dd></div>
+    <div><dt>Videos</dt><dd>@Model.People.Sum(x => x.Videos)</dd></div>
+    <div><dt>In this app's storage</dt><dd>@Show.Size(Model.People.Sum(x => x.Bytes))</dd></div>
+    <div><dt>Processed this month</dt><dd>@Model.Minutes(Model.People.Sum(x => x.Processed))</dd></div>
+    <div><dt>Jobs waiting</dt><dd>@Model.Waiting</dd></div>
+    <div><dt>Restoration PC</dt><dd>@(!Model.Worker.IsConnected ? "Not connected" : Model.Running > 0 ? "Working" : "Ready")</dd></div>
+</dl>
+
+<h2>Limits and referrals</h2>
+<form method="post" asp-page-handler="Policy" class="stack narrow">
+    <label class="check"><input type="checkbox" name="Policy.CreditsEnabled" value="true" checked="@p.CreditsEnabled"> Limit processing minutes</label>
+    <label>Minutes per month for each account <input type="number" name="Policy.MonthlyMinutes" min="0" max="100000" value="@p.MonthlyMinutes" required><small>Counted while the restoration PC works on their videos. Unused minutes do not carry over.</small></label>
+    <label>Storage for each account, in GB <input type="number" name="Policy.StorageGB" min="0" max="100000" value="@p.StorageGB" placeholder="No limit"><small>Leave empty for no limit. An account's own bucket does not count.</small></label>
+    <label class="check"><input type="checkbox" name="Policy.ReferralsEnabled" value="true" checked="@p.ReferralsEnabled"> Let members invite others with a personal link</label>
+    <label>Extra minutes for the new member <input type="number" name="Policy.NewMemberMinutes" min="0" max="10000" value="@p.NewMemberMinutes" required></label>
+    <label>Extra minutes for who invited them <input type="number" name="Policy.ReferrerMinutes" min="0" max="10000" value="@p.ReferrerMinutes" required><small>Given when the new member's first whole video is finished</small></label>
+    <label>New members per person, at most <input type="number" name="Policy.MaxReferrals" min="0" max="1000" value="@p.MaxReferrals" required></label>
+    <button>Save</button>
+</form>
+
+<h2>Accounts</h2>
+<p class="hint">Admins have no limits unless you set one for them here. Invites and password resets are on the <a href="/people">People</a> page.</p>
+@foreach (var x in Model.People)
+{
+    var u = x.User;
+    <details class="share">
+        <summary><strong>@u.DisplayName</strong>@(u.IsAdmin ? " · Admin" : "")@(u.IsSuspended ? " · Suspended" : "")
+            <small>@u.Email</small>
+            <small>@(x.Balance.Limit is null ? $"{Model.Minutes(x.Processed)} processed this month, no limit" : $"{Model.Minutes(x.Balance.UsedThisMonth)} of {x.Balance.Limit} used this month, {Model.Minutes(x.Balance.Extra)} extra")</small>
+            <small>@x.Videos videos, @Show.Size(x.Bytes)@(x.StorageLimit is { } gb ? $" of {gb} GB" : "")@(x.InvitedBy is null ? "" : $" · invited by {x.InvitedBy}")</small>
+        </summary>
+        <form method="post" asp-page-handler="Limits" asp-route-id="@u.Id" class="stack narrow">
+            <label>Minutes per month <input type="number" name="minutes" min="-1" max="100000" value="@u.MonthlyMinutes" placeholder="Same as everyone"></label>
+            <label>Storage in GB <input type="number" name="storage" min="-1" max="100000" value="@u.StorageGB" placeholder="Same as everyone"><small>Leave empty for the general limit; -1 means no limit</small></label>
+            <button class="secondary">Save limits</button>
+        </form>
+        <form method="post" asp-page-handler="Give" asp-route-id="@u.Id" class="stack narrow">
+            <label>Give extra minutes <input type="number" name="minutes" min="-10000" max="10000" required><small>A negative number takes them away</small></label>
+            <label>Reason <input name="note" maxlength="100"><small>The member can see this</small></label>
+            <button class="secondary">Give minutes</button>
+        </form>
+        @if (!u.IsAdmin)
+        {
+            <form method="post" asp-page-handler="Suspend" asp-route-id="@u.Id" asp-route-on="@(!u.IsSuspended)" data-confirm="@(u.IsSuspended ? null : $"Suspend {u.DisplayName}? They are signed out, and their share links and jobs stop until you undo it. Nothing is deleted.")">
+                <button class="link @(u.IsSuspended ? "" : "danger")">@(u.IsSuspended ? "Allow again" : "Suspend account")</button>
+            </form>
+        }
+    </details>
+}
+@section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

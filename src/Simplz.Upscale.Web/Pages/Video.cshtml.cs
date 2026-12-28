@@ -1,0 +1,106 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Data;
+using Simplz.Upscale.Web.Media;
+using Simplz.Upscale.Web.Storage;
+
+namespace Simplz.Upscale.Web.Pages;
+
+public sealed class VideoModel(AppDb db, Access access, Stores stores, Library library) : PageModel
+{
+    public Video Video { get; private set; } = null!;
+    public bool IsOwner { get; private set; }
+    public PlayerModel Player { get; private set; } = null!;
+
+    [TempData] public string? Message { get; set; }
+
+    public string UrlFor(ShareLink link) => $"{Request.Scheme}://{Request.Host}/s/{link.Token}";
+
+    /// <summary>Loads the video for every request; anything that changes it needs its owner.</summary>
+    public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
+    {
+        var id = Guid.Parse((string)RouteData.Values["id"]!);
+        var me = Access.UserId(User);
+        var video = await db.Videos.Include(v => v.Source).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
+            .FirstOrDefaultAsync(v => v.Id == id && (v.OwnerId == me || v.Grants.Any(g => g.UserId == me)));
+        if (video is null || (video.OwnerId != me && !HttpMethods.IsGet(Request.Method)))
+        {
+            context.Result = NotFound();
+            return;
+        }
+        Video = video;
+        IsOwner = video.OwnerId == me;
+        await next();
+    }
+
+    public void OnGet()
+    {
+        var download = IsOwner || Video.Grants.Any(g => g.UserId == Access.UserId(User) && g.AllowDownload);
+        Player = new PlayerModel(access.UserTicket(HttpContext, Video.Id), download, download ? null : User.Identity!.Name);
+    }
+
+    public async Task<IActionResult> OnPostLinkAsync(string label, int days, string? password, bool watermark, bool download)
+    {
+        try { await library.AddLinkAsync(Video, label, days, password, watermark, download); }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return RedirectToPage(new { Video.Id });
+    }
+
+    public async Task<IActionResult> OnPostUnlinkAsync(Guid share)
+    {
+        await db.Links.Where(l => l.Id == share && l.VideoId == Video.Id).ExecuteDeleteAsync();
+        return RedirectToPage(new { Video.Id });
+    }
+
+    public async Task<IActionResult> OnPostGrantAsync(string email, bool download)
+    {
+        try { await library.ShareWithAsync(Video, email, download); }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return RedirectToPage(new { Video.Id });
+    }
+
+    public async Task<IActionResult> OnPostRevokeAsync(string user)
+    {
+        await db.Grants.Where(g => g.VideoId == Video.Id && g.UserId == user).ExecuteDeleteAsync();
+        return RedirectToPage(new { Video.Id });
+    }
+
+    public async Task<IActionResult> OnPostRenameAsync(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 200) return BadRequest();
+        Video.Title = title.Trim();
+        return await SaveAsync();
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync()
+    {
+        try { await DeleteFilesAsync(); }
+        catch (Exception e) when (e is Amazon.Runtime.AmazonServiceException or HttpRequestException)
+        {
+            Message = "The storage did not answer, so nothing was deleted from the library. If the video is in your own bucket, check it on the Account page.";
+            return RedirectToPage(new { Video.Id });
+        }
+        await db.Videos.Where(v => v.Id == Video.Id).ExecuteDeleteAsync();
+        return Redirect(Video.IsPreview && Video.SourceId is { } source ? $"/restore/{source}" : "/");
+    }
+
+    private async Task DeleteFilesAsync()
+    {
+        if (Video.Status == VideoStatus.Uploading) await (await stores.OfAsync(Video)).AbortUploadAsync(Video.OriginalPath, Video.UploadHandle, HttpContext.RequestAborted);
+        // Its short previews go too; finished restorations stay as videos of their own.
+        foreach (var preview in await db.Videos.AsNoTracking().Where(v => v.SourceId == Video.Id && v.IsPreview).ToListAsync())
+        {
+            await (await stores.OfAsync(preview)).DeleteFolderAsync(preview.Folder, HttpContext.RequestAborted);
+            await db.Videos.Where(v => v.Id == preview.Id).ExecuteDeleteAsync();
+        }
+        await (await stores.OfAsync(Video)).DeleteFolderAsync(Video.Folder, HttpContext.RequestAborted);
+    }
+
+    private async Task<IActionResult> SaveAsync()
+    {
+        await db.SaveChangesAsync();
+        return RedirectToPage(new { Video.Id });
+    }
+}

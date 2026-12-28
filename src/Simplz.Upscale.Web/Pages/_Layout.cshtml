@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@ViewData["Title"] · Simplz.Upscale</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/site.css" asp-append-version="true">
+</head>
+<body>
+    <header class="bar">
+        @if (User.Identity?.IsAuthenticated == true && ViewData["Public"] is null)
+        {
+            <a class="brand" href="/">Simplz.Upscale</a>
+            <nav>
+                <a href="/">Library</a>
+                <a href="/jobs">Jobs</a>
+                <a href="/people">People</a>
+                @if (User.HasClaim(AdminClaim.Name, "true")) { <a href="/admin">Admin</a> }
+                <a href="/account/profile">Account</a>
+                <form method="post" asp-page="/Account/Profile" asp-page-handler="SignOut"><button class="link">Sign out</button></form>
+            </nav>
+        }
+        else
+        {
+            <span class="brand">Simplz.Upscale</span>
+        }
+    </header>
+    <main>@RenderBody()</main>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

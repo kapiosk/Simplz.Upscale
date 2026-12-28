@@ -1,0 +1,40 @@
+@page
+@model MinutesModel
+@{ ViewData["Title"] = "Processing minutes"; var b = Model.Balance; string M(decimal m) => m.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture); }
+<p><a href="/account/profile">Account</a></p>
+<h1>Processing minutes</h1>
+<p class="hint">Minutes count while the restoration PC works on your videos, previews included. Jobs that fail are free.</p>
+@if (b.Limit is { } limit)
+{
+    <p><strong>@M(b.Left) minutes left</strong></p>
+    <progress max="@Math.Max(1, limit)" value="@Math.Min(b.UsedThisMonth, limit).ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Used this month"></progress>
+    <p class="hint">@M(b.UsedThisMonth) of @limit used this month@(b.Extra != 0 ? $", and {M(b.Extra)} extra minutes" : ""). The monthly minutes start again on the 1st.</p>
+}
+else
+{
+    <p><strong>You have no limit.</strong></p>
+}
+@if (Model.ReferralUrl is not null)
+{
+    <section>
+        <h2>Invite others</h2>
+        <p class="hint">
+            They start with @Model.Policy.NewMemberMinutes extra minutes. You get @Model.Policy.ReferrerMinutes when their first whole video is finished.
+            @Model.Referred of @Model.Policy.MaxReferrals invited so far.
+        </p>
+        @if (Model.Referred < Model.Policy.MaxReferrals)
+        {
+            <div class="copy"><input readonly aria-label="Your invitation link" value="@Model.ReferralUrl"><button type="button" class="secondary" data-copy>Copy</button></div>
+        }
+    </section>
+}
+<h2>History</h2>
+@if (Model.Entries.Count == 0) { <p class="hint">Nothing yet.</p> }
+@foreach (var e in Model.Entries)
+{
+    <div class="share">
+        <strong>@(e.JobId is null ? (e.Extra > 0 ? "+" : "") + M(e.Extra) : M(e.Minutes)) min</strong>
+        <small>@(e.JobId is null ? e.Note : (Model.Titles.TryGetValue(e.JobId.Value, out var title) ? $"Restoring “{title}”" : "Restoring a deleted video") + (e.FromAllowance == 0 && e.Extra == 0 ? ", free" : "")) · @e.Created.ToString("d MMM yyyy")</small>
+    </div>
+}
+@section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

@@ -1,0 +1,165 @@
+using System.ComponentModel;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Simplz.Upscale.Web.Data;
+using Simplz.Upscale.Web.Media;
+using Simplz.Upscale.Web.Restore;
+
+namespace Simplz.Upscale.Web.Mcp;
+
+/// <summary>What Claude can do, always as the account that made the token. There is deliberately no tool that deletes a video.</summary>
+[McpServerToolType]
+public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, IHttpContextAccessor http)
+{
+    public sealed record VideoInfo(Guid Id, string Title, string Status, string Length, string PictureSize, string FileSize, string Owner,
+        Guid? RestoredFrom, int ActiveShares, string Page);
+    public sealed record LinkInfo(Guid LinkId, string For, string Url, DateTimeOffset? Expires, bool Expired, bool ViewOnly, bool HasPassword, bool NameOverVideo, int TimesOpened);
+    public sealed record AccountShare(string Email, string Name, bool ViewOnly);
+    public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
+    public sealed record VideoDetails(VideoInfo Video, List<LinkInfo> Links, List<AccountShare> Accounts, List<JobInfo> RecentJobs);
+    public sealed record JobList(string Worker, List<JobInfo> Jobs);
+    public sealed record NewLink(LinkInfo Link, string? Password);
+
+    private HttpContext Http => http.HttpContext!;
+    private string Me => Access.UserId(Http.User);
+    private string Url(string path) => $"{Http.Request.Scheme}://{Http.Request.Host}{path}";
+
+    [McpServerTool(Name = "list_videos", ReadOnly = true, OpenWorld = false), Description("Lists the videos in the user's library, newest first, including those other accounts shared with them.")]
+    public async Task<List<VideoInfo>> ListVideos([Description("Only titles containing this text")] string? search = null)
+    {
+        var me = Me;
+        var query = db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Links).Include(v => v.Grants).AsSplitQuery()
+            .Where(v => !v.IsPreview && v.Status != VideoStatus.Uploading && (v.OwnerId == me || (v.Status == VideoStatus.Ready && v.Grants.Any(g => g.UserId == me))));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            query = query.Where(v => EF.Functions.ILike(v.Title, pattern));
+        }
+        return [.. (await query.OrderByDescending(v => v.Created).Take(200).ToListAsync()).Select(Describe)];
+    }
+
+    [McpServerTool(Name = "get_video", ReadOnly = true, OpenWorld = false), Description("Shows one of the user's own videos with its share links, the accounts it is shared with, and its recent restoration jobs.")]
+    public async Task<VideoDetails> GetVideo(Guid videoId)
+    {
+        var video = await MineAsync(videoId);
+        var jobs = await db.Jobs.AsNoTracking().Where(j => j.VideoId == videoId).OrderByDescending(j => j.Created).Take(10).ToListAsync();
+        return new VideoDetails(Describe(video), [.. video.Links.OrderByDescending(l => l.Created).Select(Describe)],
+            [.. video.Grants.Select(g => new AccountShare(g.User!.Email!, g.User.DisplayName, !g.AllowDownload))], [.. jobs.Select(Describe)]);
+    }
+
+    [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected.")]
+    public async Task<JobList> ListJobs([Description("Leave out finished, failed and cancelled jobs")] bool onlyUnfinished = false)
+    {
+        var me = Me;
+        var jobs = await db.Jobs.AsNoTracking().Where(j => j.Video!.OwnerId == me && (!onlyUnfinished || j.Status == RestoreStatus.Queued || j.Status == RestoreStatus.Running))
+            .OrderByDescending(j => j.Created).Take(50).ToListAsync();
+        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)]);
+    }
+
+    [McpServerTool(Name = "start_restoration", Destructive = false, Idempotent = false, OpenWorld = false), Description(
+        "Queues a restoration of one of the user's own videos. The original is kept; the result becomes a new video. A whole video can take hours, so make a 10-second " +
+        "before/after preview first unless the user already chose the settings. Settings left out come from the preset.")]
+    public async Task<JobInfo> StartRestoration(Guid videoId,
+        [Description("tape = gentle colour, less noise, cleaner sound; film = strong colour correction scene by scene; sharpen = larger, clearer picture with unchanged colours")] Preset preset,
+        [Description("True for a 10-second preview, false for the whole video")] bool preview = true,
+        [Description("Second where the preview starts")] double previewStart = 0,
+        [Description("Colour correction, 0 to 100")] int? colour = null,
+        [Description("Brighten, 0 to 50")] int? brighten = null,
+        [Description("Colour strength, 50 to 150; 100 keeps it")] int? saturation = null,
+        [Description("Noise removal: 0 light, 1 medium, 2 strong, 3 very strong")] int? noise = null,
+        [Description("AI detail, 0 to 100; above about 60 faces can look drawn")] int? detail = null,
+        [Description("Sound: 0 leave as it is, 1 light clean-up, 2 strong clean-up")] int? sound = null)
+    {
+        RequireChange();
+        var video = await MineAsync(videoId);
+        var start = preset switch { Preset.film => RestoreSettings.Film, Preset.sharpen => RestoreSettings.UpscaleOnly, _ => RestoreSettings.Tape };
+        var settings = start with
+        {
+            Colour = colour ?? start.Colour, Brighten = brighten ?? start.Brighten, Saturation = saturation ?? start.Saturation,
+            Noise = noise ?? start.Noise, Detail = detail ?? start.Detail, Sound = sound ?? start.Sound
+        };
+        return Describe(await Try(() => library.AddJobAsync(video, settings, preview ? previewStart : null)));
+    }
+
+    [McpServerTool(Name = "cancel_job", Destructive = true, Idempotent = true, OpenWorld = false), Description("Cancels a waiting or running restoration job. Its progress is lost.")]
+    public async Task<string> CancelJob(Guid jobId)
+    {
+        RequireChange();
+        return await library.CancelJobAsync(jobId, Me) ? "Cancelled." : throw new McpException("No waiting or running job of yours has that id.");
+    }
+
+    [McpServerTool(Name = "create_share_link", Destructive = true, Idempotent = false, OpenWorld = true), Description(
+        "Creates a public link to one of the user's own videos. Anyone who has the link can watch without an account, so confirm with the user which video, who it is for and for how long. " +
+        "Links are view-only unless the user asks to allow downloading.")]
+    public async Task<NewLink> CreateShareLink(Guid videoId,
+        [Description("Who the link is for; shown over the video when nameOverVideo is true")] string label,
+        [Description("How many days it works, 1 to 365; 0 = until removed")] int days = 7,
+        [Description("Protect it with a password, which is made up and returned once")] bool withPassword = false,
+        bool nameOverVideo = true,
+        [Description("Lets viewers save the original file. Only when the user asked for it")] bool allowDownload = false)
+    {
+        RequireChange();
+        var video = await MineAsync(videoId);
+        var password = withPassword ? Access.RandomToken()[..12] : null;
+        return new NewLink(Describe(await Try(() => library.AddLinkAsync(video, label, days, password, nameOverVideo, allowDownload))), password);
+    }
+
+    [McpServerTool(Name = "remove_share_link", Destructive = true, Idempotent = true, OpenWorld = false), Description("Removes a share link. It stops working at once and cannot be restored. Get the link id from get_video.")]
+    public async Task<string> RemoveShareLink(Guid linkId)
+    {
+        RequireChange();
+        var me = Me;
+        return await db.Links.Where(l => l.Id == linkId && l.Video!.OwnerId == me).ExecuteDeleteAsync() == 1
+            ? "Removed. The link no longer works." : throw new McpException("No link of yours has that id.");
+    }
+
+    [McpServerTool(Name = "share_with_account", Destructive = true, Idempotent = true, OpenWorld = false), Description("Lets another account on this server watch one of the user's own videos, or changes whether they may download it.")]
+    public async Task<string> ShareWithAccount(Guid videoId, string email, [Description("Only when the user asked for it")] bool allowDownload = false)
+    {
+        RequireChange();
+        var video = await MineAsync(videoId);
+        await Try(async () => { await library.ShareWithAsync(video, email, allowDownload); return true; });
+        return $"Shared with {email}, {(allowDownload ? "with downloading" : "view only")}.";
+    }
+
+    [McpServerTool(Name = "stop_sharing_with_account", Destructive = true, Idempotent = true, OpenWorld = false), Description("Stops sharing one of the user's own videos with an account.")]
+    public async Task<string> StopSharingWithAccount(Guid videoId, string email)
+    {
+        RequireChange();
+        var video = await MineAsync(videoId);
+        var grant = video.Grants.Find(g => string.Equals(g.User!.Email, email.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw new McpException("The video is not shared with that account.");
+        await db.Grants.Where(g => g.VideoId == videoId && g.UserId == grant.UserId).ExecuteDeleteAsync();
+        return $"Stopped sharing with {grant.User!.Email}.";
+    }
+
+    public enum Preset { tape, film, sharpen }
+
+    private void RequireChange()
+    {
+        if (!Http.User.HasClaim(TokenAuth.CanChange, "true"))
+            throw new McpException("This access token is read-only. The user can create one that allows changes on the Account page.");
+    }
+
+    private async Task<Video> MineAsync(Guid id)
+    {
+        var me = Me;
+        return await db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
+            .FirstOrDefaultAsync(v => v.Id == id && v.OwnerId == me) ?? throw new McpException("No video of yours has that id.");
+    }
+
+    private static async Task<T> Try<T>(Func<Task<T>> action)
+    {
+        try { return await action(); }
+        catch (Library.RuleException e) { throw new McpException(e.Message); }
+    }
+
+    private VideoInfo Describe(Video v) => new(v.Id, v.Title, v.Status.ToString(), Pages.Show.Length(v.Duration), $"{v.Width} x {v.Height}", Pages.Show.Size(v.Size),
+        v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null,
+        v.OwnerId == Me ? v.Links.Count(l => l.IsActive(DateTimeOffset.UtcNow)) + v.Grants.Count : 0, Url($"/video/{v.Id}"));
+
+    private LinkInfo Describe(ShareLink l) => new(l.Id, l.Label, Url($"/s/{l.Token}"), l.Expires, !l.IsActive(DateTimeOffset.UtcNow), !l.AllowDownload, l.PasswordHash is not null, l.Watermark, l.Views);
+
+    private JobInfo Describe(RestoreJob j) => new(j.Id, j.VideoId, j.PreviewAt is { } at ? $"10-second preview from {Pages.Show.Length(at)}" : "Whole video", j.Status.ToString(),
+        j.Percent, j.Stage is "" ? null : j.Stage, j.Error, j.Settings.Summary(), j.ResultId, j.ResultId is { } r ? Url($"/video/{r}") : null);
+}

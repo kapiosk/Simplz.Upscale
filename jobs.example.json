@@ -1,0 +1,8 @@
+[
+  { "file": "Holiday 1994.mp4", "strength": 0.5 },
+  { "file": "Large but soft.mp4", "strength": 0.5, "aiInputHeight": 540 },
+  { "file": "Old tape.m4v", "strength": 0.45,
+    "restore": { "crop": "516:562:12:4", "denoise": "1.5:5:4:8", "balance": 0.3, "saturation": 1.08, "soundNoiseReduction": 10 } },
+  { "file": "Faded film.mkv", "strength": 0.5,
+    "restore": { "denoise": "2.5:5:6:9", "balance": 0.85, "lift": 0.04, "saturation": 0.88 } }
+]

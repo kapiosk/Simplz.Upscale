@@ -1,0 +1,17 @@
+# Test only: also adds a second bucket that plays the part of an account's own storage.
+# Runs the app against Microsoft's Azure storage emulator. The key is the emulator's published one.
+services:
+  web:
+    environment:
+      Storage__Provider: Azure
+      Storage__Azure__ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+      AllowPrivateStorage: "true"
+    depends_on: [azurite, ownbucket]
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+  ownbucket:
+    image: chrislusf/seaweedfs:4.59
+    entrypoint: /bin/sh
+    command: -c "(until echo s3.bucket.create -name own | weed shell -master=127.0.0.1:9333 | grep -q create; do sleep 2; done) & exec weed server -s3 -dir=/data -master.volumeSizeLimitMB=64 -volume.max=0"
+    environment: { AWS_ACCESS_KEY_ID: ownkey, AWS_SECRET_ACCESS_KEY: ownsecret }

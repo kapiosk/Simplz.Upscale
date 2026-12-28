@@ -1,0 +1,20 @@
+@page
+@model IndexModel
+@{ ViewData["Title"] = "Library"; }
+<div class="heading">
+    <h1>Your videos</h1>
+    <label class="button" for="files">Upload videos</label>
+    <input id="files" class="visually-hidden" type="file" multiple accept="video/*,.mkv,.m4v,.avi,.mpg,.mpeg,.mts">
+</div>
+<div id="uploads" aria-live="polite"></div>
+@if (Model.Mine.Count == 0)
+{
+    <p class="empty">No videos yet. Upload one to get started. Only you can see it until you share it.</p>
+}
+<partial name="_Grid" model="Model.Mine" />
+@if (Model.Shared.Count > 0)
+{
+    <h2>Shared with you</h2>
+    <partial name="_Grid" model="Model.Shared" />
+}
+@section Scripts { <script src="/upload.js" asp-append-version="true" defer></script> }

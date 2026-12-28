@@ -1,0 +1,93 @@
+using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Data;
+
+namespace Simplz.Upscale.Web;
+
+/// <summary>
+/// Processing minutes and storage limits. Every account gets a monthly allowance; extra minutes, given by an admin or
+/// earned with referrals, are used after it and do not expire. A job that has started always finishes: what it uses
+/// beyond the balance becomes a debt.
+/// </summary>
+public sealed class Credits(AppDb db)
+{
+    public const int Unlimited = -1;
+
+    /// <summary>Limit is empty when the account has no limit.</summary>
+    public sealed record Balance(int? Limit, decimal UsedThisMonth, decimal Extra)
+    {
+        public decimal Left => Math.Max(0, (Limit ?? 0) - UsedThisMonth) + Extra;
+        public bool CanStart => Limit is null || Left > 0;
+    }
+
+    private static DateTimeOffset MonthStart => new(DateTimeOffset.UtcNow.Year, DateTimeOffset.UtcNow.Month, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public async Task<Policy> PolicyAsync(CancellationToken ct = default) => await db.Policies.FirstOrDefaultAsync(ct) ?? new Policy();
+
+    public static int? MinutesLimit(AppUser user, Policy policy) =>
+        !policy.CreditsEnabled ? null : Limit(user.MonthlyMinutes, user.IsAdmin ? null : policy.MonthlyMinutes);
+
+    public static int? StorageLimit(AppUser user, Policy policy) => Limit(user.StorageGB, user.IsAdmin ? null : policy.StorageGB);
+
+    private static int? Limit(int? own, int? general) => own switch { null => general, < 0 => null, _ => own };
+
+    public async Task<Balance> BalanceAsync(string userId, CancellationToken ct = default)
+    {
+        var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
+        var month = MonthStart;
+        var mine = db.Credits.Where(c => c.UserId == userId);
+        return new Balance(MinutesLimit(user, await PolicyAsync(ct)),
+            await mine.Where(c => c.Created >= month).SumAsync(c => c.FromAllowance, ct), await mine.SumAsync(c => c.Extra, ct));
+    }
+
+    /// <summary>Records the time a job took, once. Jobs that failed are recorded but cost nothing.</summary>
+    public async Task SettleAsync(Guid jobId, CancellationToken ct = default)
+    {
+        await using var change = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7202)", ct);
+        var job = await db.Jobs.AsNoTracking().Include(j => j.Video).FirstOrDefaultAsync(j => j.Id == jobId, ct);
+        if (job is null || await db.Credits.AnyAsync(c => c.JobId == jobId, ct)) return;
+
+        var owner = job.Video!.OwnerId;
+        var minutes = Math.Ceiling((decimal)job.Seconds / 6) / 10;
+        if (minutes > 0)
+        {
+            var entry = new CreditEntry { Id = Guid.NewGuid(), UserId = owner, JobId = jobId, Minutes = minutes, Created = DateTimeOffset.UtcNow };
+            var policy = await PolicyAsync(ct);
+            if (policy.CreditsEnabled && job.Status != RestoreStatus.Failed)
+            {
+                var balance = await BalanceAsync(owner, ct);
+                entry.FromAllowance = balance.Limit is { } limit ? Math.Min(minutes, Math.Max(0, limit - balance.UsedThisMonth)) : minutes;
+                entry.Extra = entry.FromAllowance - minutes;
+            }
+            db.Credits.Add(entry);
+        }
+        if (job is { Status: RestoreStatus.Done, PreviewAt: null }) await RewardAsync(owner, ct);
+        await db.SaveChangesAsync(ct);
+        await change.CommitAsync(ct);
+    }
+
+    /// <summary>Whoever invited this account earns minutes when its first whole video is finished.</summary>
+    private async Task RewardAsync(string userId, CancellationToken ct)
+    {
+        var policy = await PolicyAsync(ct);
+        var user = await db.Users.FirstAsync(u => u.Id == userId, ct);
+        if (!policy.ReferralsEnabled || user.ReferredById is not { } by || user.ReferralRewarded) return;
+        user.ReferralRewarded = true;
+        if (policy.ReferrerMinutes > 0) Give(by, policy.ReferrerMinutes, "Someone you invited restored their first video");
+    }
+
+    /// <summary>Adds extra minutes, or takes them away. The caller saves.</summary>
+    public void Give(string userId, decimal minutes, string note) => db.Credits.Add(new CreditEntry
+    {
+        Id = Guid.NewGuid(), UserId = userId, Extra = minutes, Note = note, Created = DateTimeOffset.UtcNow
+    });
+
+    /// <summary>Finds who a referral code belongs to, when it may still be used.</summary>
+    public async Task<AppUser?> ReferrerAsync(string? code)
+    {
+        var policy = await PolicyAsync();
+        if (!policy.ReferralsEnabled || string.IsNullOrEmpty(code)) return null;
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ReferralCode == code);
+        return user is not null && !user.IsSuspended && await db.Users.CountAsync(u => u.ReferredById == user.Id) < policy.MaxReferrals ? user : null;
+    }
+}

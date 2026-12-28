@@ -1,0 +1,92 @@
+@page "/video/{id:guid}"
+@model VideoModel
+@{ var video = Model.Video; ViewData["Title"] = video.Title; }
+<h1>@video.Title</h1>
+@if (video.Status == VideoStatus.Ready)
+{
+    <partial name="_Player" model="Model.Player" />
+    <p class="facts">@Show.Length(video.Duration) · @video.Width × @video.Height · @Show.Size(video.Size)
+        @if (Model.Player.Download) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+        else { <span>View only</span> }
+    </p>
+}
+else
+{
+    <p class="notice" data-pending="@(video.Status is VideoStatus.Queued or VideoStatus.Processing ? "true" : "false")">@(video.Status switch
+    {
+        VideoStatus.Uploading => "This upload is unfinished. Choose the same file again in the library to continue it.",
+        VideoStatus.Failed => video.Error,
+        _ => "This video is being prepared for watching. The page refreshes by itself."
+    })</p>
+}
+@if (Model.IsOwner && video.Source is { } source)
+{
+    <p class="facts">@(video.IsPreview ? "Original on the left, restored on the right." : "Restored version.")
+        <a href="/video/@source.Id">See the original</a>@if (video.IsPreview) { <text> · </text><a href="/restore/@source.Id">Back to restoring</a> }</p>
+}
+@if (Model.IsOwner && !video.IsPreview && video.Status == VideoStatus.Ready)
+{
+    <p><a class="button" href="/restore/@video.Id">Restore this video</a></p>
+}
+@if (Model.IsOwner)
+{
+    <div class="columns">
+        <section>
+            <h2>Share with a link</h2>
+            <p class="hint">Anyone with the link can watch. No account needed.</p>
+            <form method="post" asp-page-handler="Link" class="stack">
+                <label>Who is it for? <input name="label" maxlength="80" placeholder="Aunt Maria" required></label>
+                <label>Works for
+                    <select name="days"><option value="1">1 day</option><option value="7" selected>1 week</option><option value="30">1 month</option><option value="0">Until I remove it</option></select>
+                </label>
+                <label>Password (optional) <input name="password" type="text" autocomplete="off" maxlength="100"></label>
+                <label class="check"><input type="checkbox" name="watermark" value="true" checked> Show their name over the video</label>
+                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
+                <button>Create link</button>
+            </form>
+            @foreach (var link in video.Links.OrderByDescending(l => l.Created))
+            {
+                var active = link.IsActive(DateTimeOffset.UtcNow);
+                <div class="share">
+                    <strong>@link.Label</strong>
+                    <small>@(active ? link.Expires is { } e ? $"Until {e:d MMM yyyy, HH:mm} UTC" : "No end date" : "Expired") · @(link.AllowDownload ? "Can download" : "View only")@(link.PasswordHash is null ? "" : " · Password") · Opened @link.Views×</small>
+                    @if (active)
+                    {
+                        <div class="copy"><input readonly aria-label="Link for @link.Label" value="@Model.UrlFor(link)"><button type="button" class="secondary" data-copy>Copy</button></div>
+                    }
+                    <form method="post" asp-page-handler="Unlink" asp-route-share="@link.Id"><button class="link danger">Remove link</button></form>
+                </div>
+            }
+        </section>
+        <section>
+            <h2>Share with an account</h2>
+            <p class="hint">They see it in their own library.</p>
+            <form method="post" asp-page-handler="Grant" class="stack">
+                <label>Their email <input name="email" type="email" required></label>
+                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
+                <button>Share</button>
+            </form>
+            @if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+            @foreach (var grant in video.Grants)
+            {
+                <div class="share">
+                    <strong>@grant.User!.DisplayName</strong>
+                    <small>@grant.User.Email · @(grant.AllowDownload ? "Can download" : "View only")</small>
+                    <form method="post" asp-page-handler="Revoke" asp-route-user="@grant.UserId"><button class="link danger">Stop sharing</button></form>
+                </div>
+            }
+            <h2>Video</h2>
+            <form method="post" asp-page-handler="Rename" class="stack">
+                <label>Title <input name="title" value="@video.Title" maxlength="200" required></label>
+                <button class="secondary">Save title</button>
+            </form>
+            <form method="post" asp-page-handler="Delete" data-confirm="Delete “@video.Title” from this library for good? This cannot be undone.">
+                <button class="link danger">Delete this video</button>
+            </form>
+        </section>
+    </div>
+}
+@section Scripts {
+    <script src="/hls.light.min.js" asp-append-version="true" defer></script>
+    <script src="/player.js" asp-append-version="true" defer></script>
+}

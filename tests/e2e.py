@@ -1,0 +1,404 @@
+"""End-to-end check of the web app. Usage: python tests/e2e.py <base url> <setup code> <worker token> [own]
+"own" also tests an account's own bucket; it needs tests/compose.azure.yaml.
+Needs an empty app (it creates the first account) and ffmpeg on the PATH. Never run it against real data."""
+import html, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+
+# Windows tries localhost as IPv6 first and then waits two seconds for each request.
+BASE, SETUP, WORKER, OWN = sys.argv[1].rstrip('/').replace('//localhost', '//127.0.0.1'), sys.argv[2], sys.argv[3], 'own' in sys.argv[4:]
+failed = []
+
+def check(name, ok, detail=''):
+    print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if not ok else ''), flush=True)
+    if not ok: failed.append(name)
+
+class Browser:
+    def __init__(self):
+        self.jar = http.cookiejar.CookieJar()
+        self.web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+    def go(self, method, url, body=None, headers=None):
+        request = urllib.request.Request(url if url.startswith('http') else BASE + url, body, headers or {}, method=method)
+        try: r = self.web.open(request, timeout=120)
+        except urllib.error.HTTPError as e: r = e
+        data = r.read()
+        return r.status, data, r
+    def get(self, url, **h): return self.go('GET', url, headers=h)
+    def form(self, page, handler=None, **fields):
+        text = self.get(page)[1].decode()
+        fields['__RequestVerificationToken'] = re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', text)[1]
+        url = page + (('&' if '?' in page else '?') + 'handler=' + handler if handler else '')
+        for _ in range(5):
+            result = self.go('POST', url, urllib.parse.urlencode(fields).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})
+            if result[0] != 429: return result
+            time.sleep(20)  # the app limits form posts per minute
+        return result
+    def api(self, method, url, value=None):
+        return self.go(method, url, json.dumps(value).encode() if value is not None else b'', {'Content-Type': 'application/json'})
+
+password = secrets.token_urlsafe(12)
+owner, friend, stranger = Browser(), Browser(), Browser()
+
+# Accounts
+check('library needs sign-in', '/account/login' in stranger.get('/')[2].url)
+check('uploads need sign-in', stranger.api('POST', '/api/uploads', {'fileName': 'a.mp4', 'size': 5})[0] == 401)
+r = stranger.form('/account/register', code='wrong', name='X', email='x@example.com', password=password)
+check('wrong setup code refused', b'setup code is not right' in r[1])
+r = owner.form('/account/register', code=SETUP, name='Owner', email='owner@example.com', password=password)
+check('first account created', b'Your videos' in r[1], r[1][-600:])
+r = stranger.form('/account/register', code=SETUP, name='X', email='x@example.com', password=password)
+check('setup code works once', b'invite does not work' in r[1])
+r = owner.form('/people', 'Invite', note='Friend')
+invite = re.search(r'register\?code=([\w-]+)', r[1].decode())[1]
+r = friend.form('/account/register?code=' + invite, code=invite, name='Friend', email='friend@example.com', password=password)
+check('invite works', b'Your videos' in r[1])
+r = stranger.form('/account/register', code=invite, name='X', email='x@example.com', password=password)
+check('invite works once', b'invite does not work' in r[1])
+check('only admins see invites', b'Invite someone' not in friend.get('/people')[1])
+
+# Upload in pieces, with an interruption
+folder = tempfile.mkdtemp()
+clip = os.path.join(folder, 'clip.mkv')
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25', '-f', 'lavfi', '-i', 'sine=440', '-t', '20',
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '9M', '-minrate', '9M', '-maxrate', '9M', '-bufsize', '9M',
+                '-x264-params', 'nal-hrd=cbr', '-c:a', 'aac', clip], check=True)
+data = open(clip, 'rb').read()
+
+def upload(name, data, interrupt=False, who=None):
+    owner = who or globals()['owner']
+    start = json.loads(owner.api('POST', '/api/uploads', {'fileName': name, 'size': len(data)})[1])
+    size = start['partSize']
+    piece = lambda n: owner.go('PUT', f"/api/uploads/{start['id']}/parts/{n}", data[(n - 1) * size:n * size], {'Content-Type': 'application/octet-stream'})
+    piece(1)
+    if interrupt:
+        check('test file needs several parts', start['parts'] > 1, len(data))
+        check('unfinished upload cannot complete', owner.api('POST', f"/api/uploads/{start['id']}/complete")[0] == 409)
+        check('others cannot add to an upload', friend.go('PUT', f"/api/uploads/{start['id']}/parts/2", data[size:2 * size])[0] == 404)
+        again = json.loads(owner.api('POST', '/api/uploads', {'fileName': name, 'size': len(data)})[1])
+        check('upload resumes', again['id'] == start['id'] and again['have'] == [1], again)
+    for n in range(2, start['parts'] + 1): piece(n)
+    check(f'upload of {name} completes', owner.api('POST', f"/api/uploads/{start['id']}/complete")[0] == 200)
+    return start['id']
+
+def wait(video, who=None):
+    owner = who or globals()['owner']
+    for _ in range(120):
+        page = owner.get('/video/' + video)[1].decode()
+        if 'data-pending="true"' not in page: return page
+        time.sleep(1)
+    return page
+
+name = 'Η γιαγιά 1987.mkv'
+video = upload(name, data, interrupt=True)
+fake = upload('fake.mp4', b'#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n')
+page = wait(video)
+check('page of a waiting video refreshes', 'data-pending="true"' in owner.get('/video/' + upload('Waiting.mkv', data))[1].decode())
+check('video becomes ready', 'data-stream' in page, page[-900:])
+check('non-video is refused', 'not a video format' in wait(fake))
+ticket = re.search(r'/media/([^/"]+)/index.m3u8', page)[1]
+
+def playable(browser, ticket):
+    status, body, _ = browser.get(f'/media/{ticket}/index.m3u8')
+    if status != 200: return False
+    out = tempfile.mkdtemp()
+    for item in ['key'] + re.findall(r'^seg_.*$', body.decode(), re.M):
+        s, d, _ = browser.get(f'/media/{ticket}/{item}')
+        if s != 200: return False
+        open(os.path.join(out, item), 'wb').write(d)
+    open(os.path.join(out, 'index.m3u8'), 'wb').write(body)
+    # The stored pieces must be useless without the key
+    first = os.path.join(out, 'seg_00000.ts')
+    check('stream pieces are encrypted', open(first, 'rb').read(1) != b'G' or subprocess.run(['ffprobe', '-v', 'error', first], capture_output=True).returncode != 0)
+    p = subprocess.run(['ffprobe', '-v', 'error', '-allowed_extensions', 'ALL', '-extension_picky', '0', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', 'index.m3u8'],
+                       cwd=out, capture_output=True, text=True)
+    check('stream has every frame', p.stdout.strip().strip(',').splitlines()[:1] == ['500'], p.stdout + p.stderr)
+    return True
+
+check('owner can watch', playable(owner, ticket))
+status, body, response = owner.get(f'/media/{ticket}/download')
+check('owner downloads the exact original', body == data, status)
+check('Greek file name survives', urllib.parse.quote(name) in response.headers['Content-Disposition'])
+status, body, response = owner.get(f'/media/{ticket}/download', Range='bytes=1000-1999')
+check('download can resume', status == 206 and body == data[1000:2000])
+check('poster is a picture', owner.get(f'/media/{ticket}/poster.jpg')[1][:2] == b'\xff\xd8')
+
+# Isolation
+check('other accounts cannot open it', friend.get('/video/' + video)[0] == 404)
+check('ticket fails in another browser', stranger.get(f'/media/{ticket}/index.m3u8')[0] == 404)
+check('ticket fails for another account', friend.get(f'/media/{ticket}/key')[0] == 404)
+check('altered ticket fails', owner.get(f'/media/{ticket[:-4]}AAAA/key')[0] == 404)
+check('no other files are reachable', owner.get(f'/media/{ticket}/original')[0] == 404 and owner.get(f'/media/{ticket}/..%2Foriginal')[0] == 404)
+
+# Public links
+page = '/video/' + video
+def link(**fields):
+    before = set(re.findall(r'/s/([\w-]+)', owner.get(page)[1].decode()))
+    text = owner.form(page, 'Link', days='7', **fields)[1].decode()
+    token = (set(re.findall(r'/s/([\w-]+)', text)) - before).pop()
+    return token
+def open_link(browser, token):
+    status, body, _ = browser.get('/s/' + token)
+    found = re.search(r'/media/([^/"]+)/index.m3u8', body.decode())
+    return status, body.decode(), found and found[1]
+
+view = link(label='Aunt Maria', watermark='true')
+status, text, t = open_link(stranger, view)
+check('link plays without an account', bool(t) and playable(stranger, t))
+check('view-only page offers no download', 'Download' not in text and 'nodownload' in text)
+check('view-only download is refused', stranger.get(f'/media/{t}/download')[0] == 404)
+check('name is shown over the video', 'class="watermark"' in text and 'Aunt Maria' in text)
+check('share page hides the original name and bucket', 'mkv' not in text and 'bucket' not in text)
+other = Browser()
+check('copied stream address fails elsewhere', other.get(f'/media/{t}/index.m3u8')[0] == 404 and other.get(f'/media/{t}/key')[0] == 404)
+
+down = link(label='Download', download='true')
+_, text, t2 = open_link(stranger, down)
+check('download link delivers the original', stranger.get(f'/media/{t2}/download')[1] == data)
+
+locked = link(label='Locked', password='open sesame')
+check('password link hides the video', open_link(stranger, locked)[2] is None)
+check('wrong password refused', b'not right' in stranger.form('/s/' + locked, password='nope')[1])
+check('right password plays', b'index.m3u8' in stranger.form('/s/' + locked, password='open sesame')[1])
+check('password is needed per browser', open_link(other, locked)[2] is None)
+
+share = re.search(r'share=([0-9a-f-]{36})', owner.get(page)[1].decode().split('Aunt Maria</strong>')[1])[1]
+owner.form(page + '?share=' + share, 'Unlink')
+check('removed link stops at once', stranger.get(f'/media/{t}/key')[0] == 404 and stranger.get('/s/' + view)[0] == 404)
+
+# Sharing with an account
+owner.form(page, 'Grant', email='friend@example.com')
+_, text, _ = friend.get(page)
+ft = re.search(rb'/media/([^/"]+)/index.m3u8', text)
+check('shared account can watch', bool(ft) and friend.get(f'/media/{ft[1].decode()}/key')[0] == 200)
+check('shared account cannot download', friend.get(f'/media/{ft[1].decode()}/download')[0] == 404)
+check('shared account sees no owner controls', b'Delete this video' not in text)
+token = re.search(rb'__RequestVerificationToken" type="hidden" value="([^"]+)', friend.get('/')[1])[1].decode()
+check('shared account cannot delete', friend.go('POST', page + '?handler=Delete', urllib.parse.urlencode({'__RequestVerificationToken': token}).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})[0] == 404)
+check('it appears in their library', b'Shared with you' in friend.get('/')[1])
+
+# Restoration jobs, with this script playing the worker
+class Worker(Browser):
+    def __init__(self, token): super().__init__(); self.auth = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
+    def call(self, url, value=None, method='POST', raw=None):
+        return self.go(method, '/api/worker/' + url, raw if raw is not None else json.dumps(value).encode() if value is not None else b'', self.auth)
+worker, restore = Worker(WORKER), '/restore/' + video
+settings = {'Settings.' + k: v for k, v in dict(Colour=20, Brighten=10, Saturation=100, Noise=2, Detail=50, Sound=1, Left=4, Top=2, Right=0, Bottom=0).items()}
+check('worker needs its token', Worker('x' * 30).call('next', {'previewsOnly': False})[0] == 401 and owner.api('POST', '/api/worker/next', {'previewsOnly': False})[0] == 401)
+check('others cannot open the restore page', friend.get(restore)[0] == 404)
+check('page says when no worker is connected', b'not connected' in owner.get(restore)[1])
+check('no work yet', worker.call('next', {'previewsOnly': False})[0] == 204)
+check('out of range settings refused', b'outside its range' in owner.form(restore, 'Full', **{**settings, 'Settings.Left': 9999})[1])
+owner.form(restore, 'Full', **settings)
+check('whole videos wait while the PC is busy', worker.call('next', {'previewsOnly': True})[0] == 204)
+owner.form(restore, 'Preview', at='5', **settings)
+job = json.loads(worker.call('next', {'previewsOnly': False})[1])
+check('previews go first', job['start'] == 5 and job['duration'] == 10 and job['settings']['left'] == 4, job)
+check('worker gets the exact original', worker.call(job['id'] + '/source', method='GET')[1] == data)
+check('progress accepted and shown', worker.call(job['id'] + '/progress', {'percent': 40, 'stage': 'Improving part 1 of 2'})[0] == 204 and b'Improving part 1 of 2' in owner.get(restore + '?handler=Jobs')[1])
+def deliver(job, data):
+    up = json.loads(worker.call(job['id'] + '/result', {'size': len(data)})[1])
+    for n in range(1, up['parts'] + 1): worker.call(f"{job['id']}/result/{n}", method='PUT', raw=data[(n - 1) * up['partSize']:n * up['partSize']])
+    return worker.call(job['id'] + '/done')[0] == 204
+check('preview delivered', deliver(job, data))
+for _ in range(60):
+    text = owner.get(restore)[1].decode(); found = re.search(r'/video/([0-9a-f-]{36})">Compare', text)
+    if found: break
+    time.sleep(1)
+check('preview can be watched', bool(found) and 'data-stream' in owner.get('/video/' + found[1])[1].decode())
+check('preview stays out of the library', '(preview)' not in owner.get('/')[1].decode())
+full = json.loads(worker.call('next', {'previewsOnly': False})[1])
+check('whole video comes next', full['start'] is None)
+check('running job is given out once', worker.call('next', {'previewsOnly': False})[0] == 204)
+check('finished job is closed to the worker', worker.call(job['id'] + '/source', method='GET')[0] == 404)
+deliver(full, data)
+library = owner.get('/')[1].decode()
+check('result joins the library', '(restored)' in html.unescape(library))
+owner.form(restore, 'Full', **settings)
+last = json.loads(worker.call('next', {'previewsOnly': False})[1])
+owner.form(restore + '?job=' + last['id'], 'Cancel')
+check('cancelling reaches the worker', worker.call(last['id'] + '/progress', {'percent': 1, 'stage': ''})[0] == 404 and worker.call(last['id'] + '/result', {'size': 5})[0] == 404)
+
+# MCP, with an access token per account
+class Mcp(Browser):
+    def __init__(self, token): super().__init__(); self.token = token
+    def rpc(self, method, params=None):
+        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params or {}}).encode()
+        status, data, r = self.go('POST', '/mcp', body, {'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'})
+        text = data.decode()
+        if 'event-stream' in (r.headers['Content-Type'] or ''): text = next(l[5:] for l in text.splitlines() if l.startswith('data:'))
+        return status, json.loads(text) if status == 200 else {}
+    def tool(self, name, **args):
+        answer = self.rpc('tools/call', {'name': name, 'arguments': args})[1]
+        result = answer.get('result') or {'isError': True, 'content': [{'text': json.dumps(answer.get('error'))}]}
+        text = result['content'][0]['text'] if result['content'] else '[]'
+        if result.get('isError'): return False, text
+        try: return True, json.loads(text)
+        except ValueError: return True, text
+def token(browser, name, **fields):
+    return re.search(r'su_[\w-]+', browser.form('/account/profile', 'Token', name=name, **fields)[1].decode())[0]
+reader, writer, foreign = Mcp(token(owner, 'Reader')), Mcp(token(owner, 'Writer', canChange='true')), Mcp(token(friend, 'Friend', canChange='true'))
+check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner.api('POST', '/mcp', {})[0] == 401)
+check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
+check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
+tools = {t['name']: t for t in writer.rpc('tools/list')[1]['result']['tools']}
+check('MCP offers its nine tools', set(tools) == {'list_videos', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
+ok, found_videos = reader.tool('list_videos', search='1987')
+check('MCP finds a video by title', ok and any(v['id'] == video for v in found_videos), found_videos)
+check('MCP search treats % as text', reader.tool('list_videos', search='%') == (True, []))
+ok, detail = reader.tool('get_video', videoId=video)
+check('MCP shows links and jobs', ok and len(detail['links']) >= 2 and len(detail['recentJobs']) >= 2, detail)
+for name, args in dict(start_restoration=dict(videoId=video, preset='tape'), cancel_job=dict(jobId=video), create_share_link=dict(videoId=video, label='x'), remove_share_link=dict(linkId=detail['links'][0]['linkId']),
+                       share_with_account=dict(videoId=video, email='friend@example.com'), stop_sharing_with_account=dict(videoId=video, email='friend@example.com')).items():
+    ok, text = reader.tool(name, **args); check(f'read-only token cannot {name}', not ok and 'read-only' in text, text)
+ok, text = foreign.tool('get_video', videoId=video); check('MCP keeps other accounts out', not ok and 'No video of yours' in text, text)
+check('MCP keeps other accounts from changing it', not any(foreign.tool(n, **a)[0] for n, a in [('start_restoration', dict(videoId=video, preset='tape')), ('create_share_link', dict(videoId=video, label='x')),
+      ('remove_share_link', dict(linkId=detail['links'][0]['linkId'])), ('share_with_account', dict(videoId=video, email='friend@example.com'))]))
+check('others see no share links in the list', all(v['activeShares'] == 0 and v['owner'] != 'you' for v in foreign.tool('list_videos')[1]))
+ok, job = writer.tool('start_restoration', videoId=video, preset='film', previewStart=3, detail=40)
+check('MCP starts a preview with preset and change', ok and 'preview' in job['kind'] and 'colour 85%' in job['settings'] and 'AI detail 40%' in job['settings'], job)
+ok, text = writer.tool('start_restoration', videoId=video, preset='film', detail=400); check('MCP refuses bad settings', not ok and 'outside its range' in text, text)
+check('MCP lists the job', any(j['jobId'] == job['jobId'] for j in reader.tool('list_jobs', onlyUnfinished=True)[1]['jobs']))
+check('others cannot cancel it', not foreign.tool('cancel_job', jobId=job['jobId'])[0])
+check('MCP cancels a job', writer.tool('cancel_job', jobId=job['jobId'])[0] and not reader.tool('list_jobs', onlyUnfinished=True)[1]['jobs'])
+ok, made = writer.tool('create_share_link', videoId=video, label='Uncle', withPassword=True)
+path = urllib.parse.urlparse(made['link']['url']).path
+check('MCP link is view-only for a week', made['link']['viewOnly'] and made['link']['expires'] is not None and made['link']['nameOverVideo'], made)
+visitor = Browser()
+check('MCP link and password work', b'index.m3u8' not in visitor.get(path)[1] and b'index.m3u8' in visitor.form(path, password=made['password'])[1])
+check('MCP removes a link', writer.tool('remove_share_link', linkId=made['link']['linkId'])[0] and visitor.get(path)[0] == 404)
+check('MCP stops and starts account sharing', writer.tool('stop_sharing_with_account', videoId=video, email='Friend@example.com')[0] and friend.get(page)[0] == 404
+      and writer.tool('share_with_account', videoId=video, email='friend@example.com')[0] and friend.get(page)[0] == 200)
+ids = re.findall(r'id=([0-9a-f-]{36})&amp;handler=RemoveToken|handler=RemoveToken&amp;id=([0-9a-f-]{36})', owner.get('/account/profile')[1].decode())
+check('others cannot remove a token', len(ids) == 2 and friend.form('/account/profile?id=' + ''.join(ids[0]), 'RemoveToken')[0] == 200 and writer.rpc('tools/list')[0] == 200)
+owner.form('/account/profile?id=' + ''.join(ids[0]), 'RemoveToken')
+check('removed token stops at once', writer.rpc('tools/list')[0] == 401 and reader.rpc('tools/list')[0] == 200)
+
+# Jobs page
+page_jobs = html.unescape(owner.get('/jobs')[1].decode())
+check('jobs page lists the jobs with their video', page_jobs.count('Whole video') + page_jobs.count('Preview from') >= 3 and '/video/' + video in page_jobs)
+check('jobs page refreshes as a part', b'<html' not in owner.get('/jobs?handler=List')[1] and b'class="share"' in owner.get('/jobs?handler=List')[1])
+check('jobs page is private', '/video/' + video not in friend.get('/jobs')[1].decode() and '/account/login' in Browser().get('/jobs')[2].url)
+owner.form('/restore/' + video, 'Full')
+waiting = re.search(r'/jobs\?handler=Cancel&job=([0-9a-f-]{36})', html.unescape(owner.get('/jobs')[1].decode()))[1]
+friend.form('/jobs?job=' + waiting, 'Cancel')
+check('others cannot cancel from the jobs page', waiting in re.findall(r'handler=Cancel&job=([0-9a-f-]{36})', html.unescape(owner.get('/jobs')[1].decode())))
+owner.form('/jobs?job=' + waiting, 'Cancel')
+check('jobs page cancels a job', 'handler=Cancel' not in owner.get('/jobs')[1].decode())
+
+# An account's own storage
+def connect(who, **fields):
+    values = dict(Endpoint='http://ownbucket:8333', Region='us-east-1', Bucket='own', AccessKey='ownkey', SecretKey='ownsecret') | fields
+    return html.unescape(who.form('/account/storage', **{'Input.' + k: v for k, v in values.items()})[1].decode())
+if OWN:
+    check('wrong storage keys are refused', 'refused the keys' in connect(owner, SecretKey='wrong'))
+    check('missing bucket is refused', 'New videos go to this bucket' not in connect(owner, Bucket='missing'))
+    text = connect(owner)
+    check('own bucket connects', 'New videos go to this bucket' in text, text[-1500:])
+    check('secret key is not shown', 'ownsecret' not in text and 'ownsecret' not in owner.get('/account/storage')[1].decode())
+    mine = upload('Own.mkv', data)
+    text = wait(mine)
+    check('video in own bucket plays', 'data-stream' in text and playable(owner, re.search(r'/media/([^/"]+)/index', text)[1]))
+    check('video in own bucket downloads', owner.get('/media/' + re.search(r'/media/([^/"]+)/index', text)[1] + '/download')[1] == data)
+    own_page = owner.get('/account/storage')[1].decode()
+    check('own bucket holds one video', '1 video ·' in html.unescape(own_page), own_page[-2500:])
+    store = re.search(r'/account/storage\?id=([0-9a-f-]{36})', owner.form('/account/storage', 'Use')[1].decode())[1]
+    check('a bucket in use cannot be removed', 'still videos' in owner.form('/account/storage?id=' + store, 'Remove')[1].decode())
+    check('others cannot use or remove the bucket', friend.form('/account/storage?id=' + store, 'Use')[0] == 404 and friend.form('/account/storage?id=' + store, 'Remove')[0] == 404)
+    check('older videos still play', playable(owner, re.search(r'/media/([^/"]+)/index', owner.get(page if page.startswith('/') else '/video/' + video)[1].decode())[1]))
+    owner.form('/video/' + mine, 'Delete')
+    owner.form('/account/storage?id=' + store, 'Remove')
+    check('own video and bucket can be removed', owner.get('/video/' + mine)[0] == 404 and store not in owner.get('/account/storage')[1].decode())
+else:
+    for address in ('https://127.0.0.1:8080', 'https://bucket:8333', 'https://[::1]', 'https://169.254.169.254', 'https://localtest.me'):
+        text = connect(owner, Endpoint=address)
+        check(f'private address {address} is refused', 'must have a public internet address' in text and 'New videos go to this bucket' not in text)
+    for address in ('http://s3.example.com', 'https://user:x@s3.example.com', 'https://s3.example.com/path', 'file:///etc/passwd'):
+        check(f'bad address {address} is refused', 'must look like' in connect(owner, Endpoint=address))
+    check('bad bucket name is refused', 'not a bucket name' in connect(owner, Endpoint='', Bucket='../x'))
+
+# Delete
+owner.form(page, 'Delete')
+check('deleted video is gone', owner.get(page)[0] == 404 and stranger.get('/s/' + down)[0] == 404 and owner.get(f'/media/{ticket}/key')[0] == 404)
+
+check('previews go with their video', owner.get('/video/' + found[1])[0] == 404)
+check('finished restoration stays', '(restored)' in html.unescape(owner.get('/')[1].decode()))
+
+# Admin, limits, credits and referrals
+check('admin page is for the admin', friend.get('/admin')[0] == 404 and owner.get('/admin')[0] == 200 and friend.form('/account/profile', 'X')[0] < 500)
+check('menu shows admin only to the admin', 'href="/admin"' in owner.get('/')[1].decode() and 'href="/admin"' not in friend.get('/')[1].decode())
+check('members do not see who has an account', 'owner@example.com' not in friend.get('/people')[1].decode() and 'friend@example.com' in owner.get('/people')[1].decode())
+check('no limit until the admin sets one', 'no limit' in friend.get('/account/minutes')[1].decode() and 'Invite others' not in friend.get('/account/minutes')[1].decode())
+policy = {'Policy.' + k: v for k, v in dict(CreditsEnabled='true', MonthlyMinutes=5, StorageGB=1, ReferralsEnabled='true', NewMemberMinutes=7, ReferrerMinutes=9, MaxReferrals=1).items()}
+def admin(handler, who='', **fields): return html.unescape(owner.form('/admin' + (f'?id={who}' if who else ''), handler, **fields)[1].decode())
+check('admin settings refuse nonsense', 'was not saved' in admin('Policy', **{**policy, 'Policy.MonthlyMinutes': -4}))
+text = admin('Policy', **policy)
+check('admin settings are saved', 'Saved.' in text and 'value="5"' in text)
+friend_id = re.search(r'friend@example\.com.*?/admin\?id=([0-9a-f-]{36})', text, re.S)[1]
+own_page = lambda who: html.unescape(who.get('/account/minutes')[1].decode())
+check('members get the monthly minutes, the admin has no limit', '5 minutes left' in own_page(friend) and 'no limit' in own_page(owner), own_page(friend)[-1500:])
+code = re.search(r'register\?code=([\w-]+)', own_page(friend))[1]
+newbie, late = Browser(), Browser()
+r = newbie.form('/account/register', code=code, name='Newbie', email='newbie@example.com', password=password)
+check('referral link creates an account', b'Your videos' in r[1])
+check('new member gets welcome minutes', '12 minutes left' in own_page(newbie))
+check('referral limit holds', b'invite does not work' in late.form('/account/register', code=code, name='Late', email='late@example.com', password=password)[1])
+newbie_id = re.search(r'newbie@example\.com.*?/admin\?id=([0-9a-f-]{36})', html.unescape(owner.get('/admin')[1].decode()), re.S)[1]
+check('admin sees who invited them', 'invited by Friend' in owner.get('/admin')[1].decode())
+admin('Limits', newbie_id, storage=0)
+r = newbie.api('POST', '/api/uploads', {'fileName': 'x.mkv', 'size': 100})
+check('storage limit of one account holds', r[0] == 400 and b'0 GB' in r[1], r[1])
+admin('Limits', newbie_id)
+r = newbie.api('POST', '/api/uploads', {'fileName': 'x.mkv', 'size': (1 << 30) + 1})
+check('general storage limit holds', r[0] == 400 and b'1 GB' in r[1], r[1])
+theirs = upload('Newbie.mkv', data, who=newbie); wait(theirs, newbie)
+check('admin page does not show titles', 'Newbie.mkv' not in owner.get('/admin')[1].decode() and 'Η γιαγιά' not in owner.get('/admin')[1].decode())
+def take(): r = worker.call('next', {'previewsOnly': False}); return json.loads(r[1]) if r[0] == 200 else None
+def work(job, seconds=7):
+    worker.call(job['id'] + '/progress', {'percent': 1, 'stage': ''}); time.sleep(seconds); worker.call(job['id'] + '/progress', {'percent': 50, 'stage': ''})
+newbie.form('/restore/' + theirs, 'Full', **settings)
+job = take(); work(job)
+check('no minutes are counted before the end', '12 minutes left' in own_page(newbie))
+deliver(job, data)
+check('finished job uses minutes', '11.8 minutes left' in own_page(newbie) or '11.9 minutes left' in own_page(newbie), own_page(newbie)[-1200:])
+check('repeating the last call does not charge twice', worker.call(job['id'] + '/done')[0] == 404 and own_page(newbie).count('Restoring “') == 1)
+check('who invited them earns minutes', '14 minutes left' in own_page(friend), own_page(friend)[-1200:])
+before = own_page(newbie)
+newbie.form('/restore/' + theirs, 'Full', **settings)
+job = take(); work(job, 3); worker.call(job['id'] + '/fail', {'message': 'x'})
+check('failed job is free', re.search(r'[\d.]+ minutes left', own_page(newbie))[0] == re.search(r'[\d.]+ minutes left', before)[0] and ', free' in own_page(newbie))
+newbie.form('/restore/' + theirs, 'Full', **settings)
+admin('Limits', newbie_id, minutes=0); text = admin('Give', newbie_id, minutes=-7, note='Test')
+check('admin can take minutes', 'taken from Newbie' in text and '0 minutes left' in own_page(newbie))
+check('waiting job stays waiting without minutes', take() is None and 'start when you have minutes again' in newbie.get('/jobs')[1].decode())
+check('no new job without minutes', 'no processing minutes left' in newbie.form('/restore/' + theirs, 'Full', **settings)[1].decode())
+owner_job = owner.form('/restore/' + re.search(r'/video/([0-9a-f-]{36})', owner.get('/')[1].decode())[1], 'Full', **settings)
+other = take()
+check('others are not held up', other is not None)
+owner.form('/jobs?job=' + other['id'], 'Cancel')
+admin('Give', newbie_id, minutes=2)
+again = take()
+check('job starts once there are minutes', again is not None)
+work(again, 3); newbie.form('/jobs?job=' + again['id'], 'Cancel')
+check('cancelled job costs the time it took', re.search(r'1\.\d minutes left', own_page(newbie)) is not None, own_page(newbie)[-1200:])
+newbie.form('/video/' + theirs, 'Link', label='Test', days='7')
+link = re.search(r'/s/[\w-]+', newbie.get('/video/' + theirs)[1].decode())
+newbie_token = Mcp(token(newbie, 'Newbie'))
+check('share link and token work first', link and stranger.get(link[0])[0] == 200 and newbie_token.rpc('tools/list')[0] == 200)
+check('members cannot use admin actions', friend.go('POST', f'/admin?id={newbie_id}&handler=Suspend&on=True', b'')[0] in (400, 404))
+owner.form(f'/admin?id={newbie_id}&on=True', 'Suspend')
+r = Browser().form('/account/login', email='newbie@example.com', password=password)
+check('suspended account cannot sign in', b'suspended' in r[1])
+check('its links and tokens stop', stranger.get(link[0])[0] == 404 and newbie_token.rpc('tools/list')[0] == 401)
+owner.form(f'/admin?id={newbie_id}&on=False', 'Suspend')
+check('allowing again restores them', b'Your videos' in Browser().form('/account/login', email='newbie@example.com', password=password)[1] and stranger.get(link[0])[0] == 200)
+
+first = Browser()
+first.form('/account/login', email='owner@example.com', password=password)
+posters = re.findall(r'/media/[^"]+poster\.jpg', first.get('/')[1].decode())
+check('all pictures load on the first visit', len(posters) >= 2 and all(first.get(p)[1][:2] == b'\xff\xd8' for p in posters), len(posters))
+
+# Last: password guessing
+guesser = Browser()
+body = urllib.parse.urlencode({'email': 'nobody@example.com', 'password': 'x', '__RequestVerificationToken': re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', guesser.get('/account/login')[1].decode())[1]}).encode()
+check('password guessing is slowed down', any(guesser.go('POST', '/account/login', body, {'Content-Type': 'application/x-www-form-urlencoded'})[0] == 429 for _ in range(130)))
+
+print(f'\n{len(failed)} failed' + (': ' + ', '.join(failed) if failed else ''))
+sys.exit(bool(failed))

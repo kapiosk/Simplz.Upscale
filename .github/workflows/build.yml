@@ -1,0 +1,88 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker:
+    name: Restoration tool
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish Simplz.Upscale.csproj -c Release -o publish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simplz-upscale-worker
+          path: publish
+
+  web:
+    name: Web app (${{ matrix.storage }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - storage: S3
+            files: compose.yaml
+          - storage: Azure
+            files: compose.yaml:tests/compose.azure.yaml
+            own: own
+    env:
+      COMPOSE_FILE: ${{ matrix.files }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make settings for a throwaway copy
+        run: |
+          cp .env.example .env
+          for name in DB_PASSWORD SETUP_CODE WORKER_TOKEN STORAGE_S3_ACCESS_KEY STORAGE_S3_SECRET_KEY; do
+            sed -i "s/^$name=.*/$name=$(openssl rand -hex 16)/" .env
+          done
+          sed -i "s/^FORM_POSTS_PER_MINUTE=.*/FORM_POSTS_PER_MINUTE=60/" .env
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: docker compose up -d --build
+      - name: Test from sign-up to deletion
+        run: |
+          curl -sf --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8490/health
+          setting() { grep "^$1=" .env | cut -d= -f2; }
+          python3 tests/e2e.py http://localhost:8490 "$(setting SETUP_CODE)" "$(setting WORKER_TOKEN)" ${{ matrix.own }}
+      - if: failure()
+        run: docker compose logs --tail 200 web
+
+  image:
+    name: Publish container image
+    needs: [worker, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: src/Simplz.Upscale.Web
+          push: true
+          tags: |
+            ghcr.io/kapiosk/simplz-upscale-web:latest
+            ghcr.io/kapiosk/simplz-upscale-web:${{ github.sha }}

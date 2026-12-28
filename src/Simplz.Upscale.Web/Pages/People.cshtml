@@ -1,0 +1,38 @@
+@page
+@model PeopleModel
+@{ ViewData["Title"] = "People"; }
+<h1>People</h1>
+@if (Model.IsAdmin)
+{
+    <section>
+        <h2>Invite someone</h2>
+        <p class="hint">Accounts are by invitation only. Each invite works once, for 7 days.</p>
+        <form method="post" asp-page-handler="Invite" class="stack narrow">
+            <label>Who is it for? <input name="note" maxlength="80" required></label>
+            <button>Create invite</button>
+        </form>
+        @foreach (var invite in Model.Invites)
+        {
+            <div class="share">
+                <strong>@invite.Note</strong><small>Until @invite.Expires.ToString("d MMM yyyy")</small>
+                <div class="copy"><input readonly aria-label="Invite for @invite.Note" value="@Model.UrlFor($"/account/register?code={invite.Code}")"><button type="button" class="secondary" data-copy>Copy</button></div>
+                <form method="post" asp-page-handler="Cancel" asp-route-id="@invite.Id"><button class="link danger">Cancel invite</button></form>
+            </div>
+        }
+    </section>
+}
+@if (Model.ResetUrl is not null)
+{
+    <div class="share" role="status"><strong>Password reset link</strong><small>Send it to them privately. It works once, for a day.</small>
+        <div class="copy"><input readonly aria-label="Reset link" value="@Model.ResetUrl"><button type="button" class="secondary" data-copy>Copy</button></div></div>
+}
+@if (!Model.IsAdmin) { <p class="hint">Only the admin sees who has an account. To share a video with someone here, open it and enter their email.</p> return; }
+<h2>Accounts</h2>
+@foreach (var person in Model.Users)
+{
+    <div class="share">
+        <strong>@person.DisplayName</strong><small>@person.Email@(person.IsAdmin ? " · Admin" : "")</small>
+        @if (Model.IsAdmin) { <form method="post" asp-page-handler="Reset" asp-route-id="@person.Id"><button class="link">Make password reset link</button></form> }
+    </div>
+}
+@section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }
