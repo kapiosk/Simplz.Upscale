@@ -77,7 +77,7 @@ jobs:
           sed -i "s/^FORM_POSTS_PER_MINUTE=.*/FORM_POSTS_PER_MINUTE=60/" test.env
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Back up, destroy and restore
-        run: python3 tests/backup.py test.env
+        run: sudo python3 tests/backup.py test.env # the backup is private to root on Linux
 
   image:
     name: Publish container image

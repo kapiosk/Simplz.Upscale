@@ -126,7 +126,8 @@ they are also useful without the app.
 
 - A deleted video stays in the backup for 30 days (`BACKUP_KEEP_DAYS`).
 - Videos in someone's own bucket and short previews are not copied.
-- The database file holds the keys and password hashes: keep the folder private. Keep a copy of `.env` as well.
+- The database file holds the keys and password hashes: keep the folder private. On Linux only root can read it. Keep a
+  copy of `.env` as well.
 - A second drive does not protect against fire or theft. Copy the folder somewhere else now and then.
 
 **Restoring** onto a new, empty installation with the same `.env`:
