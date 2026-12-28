@@ -1,0 +1,18 @@
+@page
+@model NotificationsModel
+@{ ViewData["Title"] = "Notifications"; }
+<p><a href="/account/profile">Account</a></p>
+<h1>Notifications</h1>
+<p class="hint">Be told when a restored video is ready, or when one failed. The menu also shows how many are new.</p>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+<form method="post" class="stack narrow">
+    <label>On your phone, with the free ntfy app
+        <input name="topic" value="@Model.Account.NotifyTopic" maxlength="300" placeholder="https://ntfy.sh/your-topic">
+        <small>In the app, subscribe to a topic with a long name nobody can guess, and enter its address here. For example: @Model.Suggestion</small>
+        <small>Messages contain the video's title. They pass through that server, and anyone who knows the topic can read them.</small>
+    </label>
+    @if (Model.CanEmail) { <label class="check"><input type="checkbox" name="email" value="true" checked="@Model.Account.NotifyEmail"> Email me at @Model.Account.Email</label> }
+    else { <p class="hint">Email is not set up on this server.</p> }
+    @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+    <div class="row"><button>Save</button><button class="secondary" name="test" value="true">Save and send a test</button></div>
+</form>

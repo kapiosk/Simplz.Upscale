@@ -7,7 +7,33 @@
     <input id="files" class="visually-hidden" type="file" multiple accept="video/*,.mkv,.m4v,.avi,.mpg,.mpeg,.mts">
 </div>
 <div id="uploads" aria-live="polite"></div>
-@if (Model.Mine.Count == 0)
+@if (!Model.IsEmpty)
+{
+    <form method="get" class="search" role="search">
+        <input type="search" name="q" value="@Model.Q" aria-label="Search" placeholder="Title, year, album or person">
+        @if (Model.Albums.Count > 0)
+        {
+            <select name="album" aria-label="Album"><option value="">All albums</option>@foreach (var a in Model.Albums) { <option selected="@(a == Model.Album)">@a</option> }</select>
+        }
+        @if (Model.People.Count > 0)
+        {
+            <select name="person" aria-label="Person"><option value="">Everyone</option>@foreach (var p in Model.People) { <option selected="@(p == Model.Person)">@p</option> }</select>
+        }
+        <select name="sort" aria-label="Order">
+            <option value="">Last added first</option>
+            <option value="oldest" selected="@(Model.Sort == "oldest")">Oldest film first</option>
+            <option value="newest" selected="@(Model.Sort == "newest")">Newest film first</option>
+            <option value="title" selected="@(Model.Sort == "title")">By title</option>
+        </select>
+        <button class="secondary">Search</button>
+        @if (Model.IsFiltered) { <a href="/">Show all</a> }
+    </form>
+}
+@if (Model.IsFiltered && Model.Mine.Count == 0)
+{
+    <p class="empty">None of your videos match.</p>
+}
+else if (Model.Mine.Count == 0)
 {
     <p class="empty">No videos yet. Upload one to get started. Only you can see it until you share it.</p>
 }

@@ -1,0 +1,16 @@
+# Test only: stand-ins for Stripe, ntfy and an email server.
+services:
+  web:
+    environment:
+      Stripe__Api: http://fakes
+      Stripe__SecretKey: sk_test_fake
+      Smtp__Host: fakes
+      Smtp__Port: 25
+      Smtp__Tls: "false"
+      Smtp__From: app@example.com
+    depends_on: [fakes]
+  fakes:
+    image: python:3.14-alpine
+    command: python -u /fakes.py
+    volumes: ["./tests/fakes.py:/fakes.py:ro"]
+    ports: ["127.0.0.1:${FAKES_PORT:-8590}:80"]

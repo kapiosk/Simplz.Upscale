@@ -6,6 +6,8 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 try
 {
+    if (args is ["--worker", ..] && Array.IndexOf(args, "--log") is > 0 and var log && log + 1 < args.Length)
+        Console.SetOut(new StreamWriter(args[log + 1], append: true) { AutoFlush = true });
     if (args is ["--worker", var address, ..])
         return await new Worker(address, Options.FindRoot(), args.Contains("--alongside")).RunAsync();
 
@@ -61,7 +63,7 @@ namespace Simplz.Upscale
               --duration <seconds> Preview: process only this much
               --segment <seconds>  Length of each resumable segment (default 60)
 
-            Simplz.Upscale --worker <web app address> [--alongside]
+            Simplz.Upscale --worker <web app address> [--alongside] [--log <file>]
 
               Processes the restorations requested in the web app until stopped.
               Whole videos wait while a batch runs on this computer, unless --alongside is given.

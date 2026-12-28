@@ -5,7 +5,7 @@ using Amazon.Runtime;
 namespace Simplz.Upscale.Web.Storage;
 
 /// <summary>
-/// Connects only to public internet addresses. Accounts type in their own storage address, and without this they
+/// Connects only to public internet addresses. Accounts type in their own storage and notification addresses, and without this they
 /// could make the server call the database, the router or a cloud's metadata service. The check is on the address
 /// actually connected to, so a name that changes its answer does not get around it.
 /// </summary>
@@ -30,15 +30,17 @@ public sealed class PublicHttp : HttpClientFactory
             : PublicV6.Contains(address) && !TunnelsV6.Any(n => n.Contains(address));
     }
 
-    public override HttpClient CreateHttpClient(IClientConfig clientConfig) => new(new SocketsHttpHandler
+    public override HttpClient CreateHttpClient(IClientConfig clientConfig) => Create(allowPrivate: false, TimeSpan.FromMinutes(10));
+
+    public static HttpClient Create(bool allowPrivate, TimeSpan timeout) => new(new SocketsHttpHandler
     {
-        AllowAutoRedirect = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectCallback = ConnectAsync
-    }) { Timeout = TimeSpan.FromMinutes(10) };
+        AllowAutoRedirect = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectCallback = allowPrivate ? null : ConnectAsync
+    }) { Timeout = timeout };
 
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var addresses = (await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct)).Where(IsPublic).ToArray();
-        if (addresses.Length == 0) throw new HttpRequestException("Only storage with a public internet address can be used.");
+        if (addresses.Length == 0) throw new HttpRequestException("Only public internet addresses can be used.");
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {

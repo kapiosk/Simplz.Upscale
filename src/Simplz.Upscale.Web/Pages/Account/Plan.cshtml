@@ -1,0 +1,57 @@
+@page
+@model PlanModel
+@{
+    ViewData["Title"] = "Minutes and storage";
+    string M(decimal m) => m.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture);
+}
+<p><a href="/account/profile">Account</a></p>
+<h1>Minutes and storage</h1>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+<dl class="figures">
+    <div><dt>Processing minutes left</dt><dd>@(Model.Balance.Limit is null ? "No limit" : M(Model.Balance.Left))</dd></div>
+    <div><dt>Storage used</dt><dd>@Show.Size(Model.Space.Used)@(Model.Space.LimitGB is { } gb ? $" of {gb} GB" : "")</dd></div>
+</dl>
+<p class="hint">Only your original files and restored videos count. @(Model.OwnStorage ? "New videos go to your own storage, which has no limit here." : "Your own storage has no limit here.")
+    <a href="/account/minutes">History of minutes</a> · <a href="/account/storage">Use your own storage</a></p>
+@if (Model.Space.IsFull && !Model.OwnStorage) { <p class="error" role="alert">Your storage is full. Your videos are safe and keep playing, but you cannot add more.</p> }
+@if (Model.Offers.Count > 0)
+{
+    <h2>Get more</h2>
+    <p class="hint">You pay on Stripe's page. This site never sees your card.@(Model.Payments.IsTest ? " Test mode: no real money is charged." : "")</p>
+    <div class="offers">
+        @foreach (var offer in Model.Offers)
+        {
+            <form method="post" asp-page-handler="Buy" class="share">
+                <input type="hidden" name="offer" value="@offer.Id">
+                <strong>@(offer.Kind == OfferKind.Minutes ? $"{offer.Amount} minutes" : $"{offer.Amount} GB storage")</strong>
+                <small>@Payments.Price(offer.PriceCents, Model.Payments.Currency)@(offer.Kind == OfferKind.Minutes ? ", once. They do not expire." : " every month, until you cancel.")</small>
+                <button class="secondary">@(offer.Kind == OfferKind.Minutes ? "Buy" : "Subscribe")</button>
+            </form>
+        }
+    </div>
+}
+@if (Model.Purchases.Count > 0)
+{
+    <h2>What you bought</h2>
+    @foreach (var p in Model.Purchases)
+    {
+        <div class="share">
+            <strong>@Payments.Describe(p.Kind, p.Amount)</strong>
+            <small>@Payments.Price(p.PriceCents, p.Currency)@(p.Kind == OfferKind.Storage ? " a month" : "") · @p.Created.ToString("d MMM yyyy") · @(p.Status switch
+            {
+                PurchaseStatus.Pending => "Waiting for the payment",
+                PurchaseStatus.Unpaid => "On hold: the last payment failed",
+                PurchaseStatus.Ended => "Ended",
+                PurchaseStatus.Active => p.Ends is { } ends ? $"Cancelled, works until {ends:d MMM yyyy}" : "Active",
+                _ => "Paid"
+            })</small>
+            @if (p.Status is PurchaseStatus.Active or PurchaseStatus.Unpaid && p.Ends is null)
+            {
+                <form method="post" asp-page-handler="Cancel" asp-route-purchase="@p.Id" data-confirm="Cancel @p.Amount GB of extra storage? It stops at the end of the time you paid for. Your videos stay, but you may not be able to add new ones.">
+                    <button class="link danger">Cancel subscription</button>
+                </form>
+            }
+        </div>
+    }
+}
+@section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

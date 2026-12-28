@@ -28,6 +28,7 @@ else
 {
     <p><a class="button" href="/restore/@video.Id">Restore this video</a></p>
 }
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 @if (Model.IsOwner)
 {
     <div class="columns">
@@ -66,7 +67,6 @@ else
                 <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
                 <button>Share</button>
             </form>
-            @if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
             @foreach (var grant in video.Grants)
             {
                 <div class="share">
@@ -80,6 +80,15 @@ else
                 <label>Title <input name="title" value="@video.Title" maxlength="200" required></label>
                 <button class="secondary">Save title</button>
             </form>
+            @if (!video.IsPreview)
+            {
+                <form method="post" asp-page-handler="Details" class="stack">
+                    <label>Filmed <input name="taken" value="@video.Taken" maxlength="10" placeholder="1987, 1987-12 or 1987-12-25"></label>
+                    <label>Albums <input name="albums" value="@Model.Names(TagKind.Album)" placeholder="Christmas, Village"><small>Separate several with commas</small></label>
+                    <label>People <input name="people" value="@Model.Names(TagKind.Person)" placeholder="Maria, Nikos"><small>Only you see albums and people, also when you share the video</small></label>
+                    <button class="secondary">Save details</button>
+                </form>
+            }
             <form method="post" asp-page-handler="Delete" data-confirm="Delete “@video.Title” from this library for good? This cannot be undone.">
                 <button class="link danger">Delete this video</button>
             </form>

@@ -55,17 +55,24 @@ services.AddRazorPages(o =>
     o.Conventions.AuthorizeFolder("/");
     o.Conventions.AllowAnonymousToPage("/Share");
     o.Conventions.AllowAnonymousToPage("/Error");
-    foreach (var page in (string[])["Login", "Register", "Reset"]) o.Conventions.AllowAnonymousToPage($"/Account/{page}");
+    foreach (var page in (string[])["Login", "Register", "Reset", "Code"]) o.Conventions.AllowAnonymousToPage($"/Account/{page}");
 });
 services.AddRouting(o => o.LowercaseUrls = true);
 services.AddScoped<Access>();
 services.AddScoped<Library>();
 services.AddScoped<Credits>();
+services.AddScoped<Payments>();
+services.AddHttpClient("stripe", c => c.Timeout = TimeSpan.FromSeconds(20));
 services.AddSingleton<Stores>();
 services.AddSingleton<SetupCode>();
 services.AddSingleton<Processor>();
 services.AddSingleton<WorkerState>();
+services.AddSingleton<Notifier>();
+services.AddSingleton<Backup>();
 services.AddHostedService(s => s.GetRequiredService<Processor>());
+services.AddHostedService(s => s.GetRequiredService<Notifier>());
+services.AddHostedService(s => s.GetRequiredService<Backup>());
+services.AddHostedService<PaymentWatcher>();
 
 var formPosts = builder.Configuration.GetValue("FormPostsPerMinute", 10);
 // Slows down password guessing: a limited number of form posts a minute from one address on the public pages.
@@ -85,6 +92,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<AppDb>().Database.MigrateAsync();
 await app.Services.GetRequiredService<IObjectStore>().PrepareAsync(CancellationToken.None);
 if (args is ["import", ..]) return await Import.RunAsync(app.Services, args[1..]);
+if (args is ["restore-videos"]) return await Backup.RestoreAsync(app.Services);
 await app.Services.GetRequiredService<SetupCode>().AnnounceAsync();
 
 // Only trust forwarded addresses when told that a proxy is in front.
@@ -96,11 +104,13 @@ if (app.Configuration.GetValue<bool>("BehindProxy"))
     app.UseForwardedHeaders(forwarded);
 }
 
+// Browsers apply form-action to where a form leads as well, so buying needs Stripe's page in it.
+var forms = string.IsNullOrEmpty(app.Configuration["Stripe:SecretKey"]) ? "'self'" : "'self' https://checkout.stripe.com";
 app.UseExceptionHandler("/error");
 app.Use((http, next) =>
 {
     var headers = http.Response.Headers;
-    headers.ContentSecurityPolicy = "default-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    headers.ContentSecurityPolicy = $"default-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action {forms}";
     headers.XContentTypeOptions = "nosniff";
     headers["Referrer-Policy"] = "no-referrer"; // share addresses are secret
     headers["X-Robots-Tag"] = "noindex, nofollow";

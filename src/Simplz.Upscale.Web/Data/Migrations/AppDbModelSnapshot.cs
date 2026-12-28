@@ -16,7 +16,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228205204_Credits";
+    public override string LastMigrationId => "20261228214713_PlansAlbumsBackups";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -220,6 +220,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsAdmin")
                     .HasColumnType("boolean");
 
+                b.Property<DateTimeOffset?>("JobsSeen")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<bool>("LockoutEnabled")
                     .HasColumnType("boolean");
 
@@ -236,6 +239,12 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedUserName")
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
+
+                b.Property<bool>("NotifyEmail")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("NotifyTopic")
+                    .HasColumnType("text");
 
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text");
@@ -256,6 +265,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<string>("SecurityStamp")
+                    .HasColumnType("text");
+
+                b.Property<string>("SiteUrl")
                     .HasColumnType("text");
 
                 b.Property<int?>("StorageGB")
@@ -327,6 +339,20 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.ToTable("Credits");
             });
 
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.DeletedVideo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("When")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("Deleted");
+            });
+
         modelBuilder.Entity("Simplz.Upscale.Web.Data.Invite", b =>
             {
                 b.Property<Guid>("Id")
@@ -350,6 +376,27 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Invites");
+            });
+
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.Offer", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Amount")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("PriceCents")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.ToTable("Offers");
             });
 
         modelBuilder.Entity("Simplz.Upscale.Web.Data.Policy", b =>
@@ -383,6 +430,56 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.ToTable("Policies");
             });
 
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.Purchase", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Amount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Ends")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("PriceCents")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SessionId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("SubscriptionId")
+                    .HasColumnType("text");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("Purchases");
+            });
+
         modelBuilder.Entity("Simplz.Upscale.Web.Data.RestoreJob", b =>
             {
                 b.Property<Guid>("Id")
@@ -397,6 +494,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("LastSeen")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Notified")
+                    .HasColumnType("boolean");
 
                 b.Property<int>("Percent")
                     .HasColumnType("integer");
@@ -533,6 +633,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<string>("Taken")
+                    .HasColumnType("text");
+
                 b.Property<string>("Title")
                     .IsRequired()
                     .HasColumnType("text");
@@ -590,6 +693,22 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.HasKey("VideoId", "Number");
 
                 b.ToTable("Parts");
+            });
+
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.VideoTag", b =>
+            {
+                b.Property<Guid>("VideoId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Kind")
+                    .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .HasColumnType("text");
+
+                b.HasKey("VideoId", "Kind", "Name");
+
+                b.ToTable("Tags");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
@@ -650,6 +769,15 @@ partial class AppDbModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Simplz.Upscale.Web.Data.CreditEntry", b =>
+            {
+                b.HasOne("Simplz.Upscale.Web.Data.AppUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.Purchase", b =>
             {
                 b.HasOne("Simplz.Upscale.Web.Data.AppUser", null)
                     .WithMany()
@@ -738,6 +866,15 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.VideoTag", b =>
+            {
+                b.HasOne("Simplz.Upscale.Web.Data.Video", null)
+                    .WithMany("Tags")
+                    .HasForeignKey("VideoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Simplz.Upscale.Web.Data.Video", b =>
             {
                 b.Navigation("Grants");
@@ -745,6 +882,8 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Navigation("Links");
 
                 b.Navigation("Parts");
+
+                b.Navigation("Tags");
             });
 #pragma warning restore 612, 618
     }

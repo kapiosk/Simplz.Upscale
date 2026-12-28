@@ -1,0 +1,10 @@
+@page
+@model CodeModel
+@{ ViewData["Title"] = "Sign in"; }
+<form method="post" class="stack narrow">
+    <h1>Enter your code</h1>
+    <p class="hint">Open your authenticator app and type the 6 digits. Without your phone, use one of your recovery codes.</p>
+    <label>Code <input name="code" inputmode="text" autocomplete="one-time-code" autocapitalize="off" maxlength="20" required autofocus></label>
+    @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+    <button>Sign in</button>
+</form>

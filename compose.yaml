@@ -22,7 +22,17 @@ services:
       Storage__S3__AccessKey: ${STORAGE_S3_ACCESS_KEY:-}
       Storage__S3__SecretKey: ${STORAGE_S3_SECRET_KEY:-}
       Storage__Azure__ConnectionString: ${STORAGE_AZURE_CONNECTION_STRING:-}
-    volumes: ["work:/work"]
+      Backup__Folder: ${BACKUP_FOLDER:+/backup}
+      Backup__KeepDays: ${BACKUP_KEEP_DAYS:-30}
+      Stripe__SecretKey: ${STRIPE_SECRET_KEY:-}
+      Stripe__Currency: ${STRIPE_CURRENCY:-eur}
+      Smtp__Host: ${SMTP_HOST:-}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__User: ${SMTP_USER:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__From: ${SMTP_FROM:-}
+      SourceUrl: ${SOURCE_URL:-}
+    volumes: ["work:/work", "${BACKUP_FOLDER:-backup}:/backup"]
     depends_on:
       db: { condition: service_healthy }
       bucket: { condition: service_healthy, required: false }
@@ -54,7 +64,20 @@ services:
       interval: 3s
       retries: 30
 
+  # Saves the database every day, next to the videos that the web app copies there.
+  # Only started when COMPOSE_PROFILES in .env contains "backup".
+  backup:
+    image: postgres:18-alpine
+    profiles: [backup]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment: { PGHOST: db, PGUSER: upscale, PGDATABASE: upscale, PGPASSWORD: "${DB_PASSWORD:?set it in .env}" }
+    volumes: ["${BACKUP_FOLDER:-backup}:/backup", "./deploy/backup.sh:/backup.sh:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+
 volumes:
+  backup:
   db:
   bucket:
   work:

@@ -25,7 +25,8 @@ public static class WorkerApi
     public const double PreviewSeconds = 10;
     private static readonly TimeSpan Lost = TimeSpan.FromMinutes(5);
 
-    public sealed record Ask(bool PreviewsOnly);
+    /// <summary>Unfinished: jobs this worker began and is not working on now, for example after its computer restarted.</summary>
+    public sealed record Ask(bool PreviewsOnly, Guid[]? Unfinished = null);
     public sealed record Work(Guid Id, long Size, int Width, int Height, RestoreSettings Settings, double? Start, double? Duration);
     public sealed record Progress(int Percent, string Stage);
     public sealed record ResultStart(long Size);
@@ -60,17 +61,21 @@ public static class WorkerApi
         var now = DateTimeOffset.UtcNow;
 
         // A job whose worker went silent goes back in the queue; the worker continues from its finished pieces.
-        await db.Jobs.Where(j => j.Status == RestoreStatus.Running && j.LastSeen < now - Lost)
+        var unfinished = ask.Unfinished ?? [];
+        await db.Jobs.Where(j => j.Status == RestoreStatus.Running && (j.LastSeen < now - Lost || unfinished.Contains(j.Id)))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Queued), ct);
 
         var stopped = new HashSet<string>();
         while (true)
         {
-            // Previews first: someone is waiting for them.
+            // Previews first: someone is waiting for them. Then whole videos that were interrupted. After that, accounts
+            // take turns: whoever had a video started longest ago is next.
             var job = await db.Jobs.AsNoTracking().Include(j => j.Video)
                 .Where(j => j.Status == RestoreStatus.Queued && (!ask.PreviewsOnly || j.PreviewAt != null) &&
                     !stopped.Contains(j.Video!.OwnerId) && (j.Video.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil))
-                .OrderBy(j => j.PreviewAt == null).ThenBy(j => j.Created).FirstOrDefaultAsync(ct);
+                .OrderBy(j => j.PreviewAt == null).ThenBy(j => j.Started == null)
+                .ThenBy(j => db.Jobs.Where(o => o.Video!.OwnerId == j.Video!.OwnerId && o.PreviewAt == null).Max(o => o.Started) ?? DateTimeOffset.UnixEpoch)
+                .ThenBy(j => j.Created).FirstOrDefaultAsync(ct);
             if (job is null) return Results.NoContent();
             if (!(await credits.BalanceAsync(job.Video!.OwnerId, ct)).CanStart)
             {
@@ -124,6 +129,7 @@ public static class WorkerApi
                 Id = Guid.NewGuid(), OwnerId = source.OwnerId, SourceId = source.Id, IsPreview = preview, Size = start.Size,
                 Title = $"{source.Title[..Math.Min(source.Title.Length, 185)]} ({(preview ? "preview" : "restored")})",
                 FileName = $"{Path.GetFileNameWithoutExtension(source.FileName)}.{(preview ? "preview" : "restored")}.mkv",
+                Taken = source.Taken, Tags = preview ? [] : [.. (await db.Tags.AsNoTracking().Where(t => t.VideoId == source.Id).ToListAsync(ct)).Select(t => new VideoTag { Kind = t.Kind, Name = t.Name })],
                 StorageId = await Stores.CurrentAsync(db, source.OwnerId, ct), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
             };
             video.UploadHandle = await (await stores.OfAsync(video, ct)).BeginUploadAsync(video.OriginalPath, ct);
@@ -145,7 +151,7 @@ public static class WorkerApi
         // Repeating this call after a lost answer is fine.
         if (video.Status == VideoStatus.Uploading && await Uploads.FinishAsync(video, db, stores, processor, ct) is IStatusCodeHttpResult { StatusCode: >= 400 } problem)
             return (IResult)problem;
-        (job.Status, job.Percent, job.Stage) = (RestoreStatus.Done, 100, "");
+        (job.Status, job.Percent, job.Stage, job.LastSeen) = (RestoreStatus.Done, 100, "", DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(ct);
         await credits.SettleAsync(id, ct);
         return Results.NoContent();
@@ -155,7 +161,7 @@ public static class WorkerApi
     {
         if (await Running(db, id, ct) is not { } job) return Results.NotFound();
         log.LogWarning("Restoration {Id} failed: {Message}", id, failure.Message);
-        job.Status = RestoreStatus.Failed;
+        (job.Status, job.LastSeen) = (RestoreStatus.Failed, DateTimeOffset.UtcNow);
         job.Error = failure.Message.Length > 300 ? failure.Message[..300] : failure.Message;
         await db.SaveChangesAsync(ct);
         await credits.SettleAsync(id, ct);

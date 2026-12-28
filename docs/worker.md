@@ -23,11 +23,22 @@ bin\worker\Simplz.Upscale.exe --worker http://localhost:8490
 You can also take the ready-made program from the latest [build](https://github.com/kapiosk/Simplz.Upscale/actions/workflows/build.yml)
 (`simplz-upscale-worker`, needs a GitHub account). Put `tools` and `.env` next to it.
 
+### Start it by itself
+
+This starts the worker now and whenever you sign in to Windows, without a window. Its log is `work\worker.log`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\worker-autostart.ps1
+```
+
+Add `-Remove` to undo it. When the app runs in Docker Desktop on the same PC, also turn on "Start Docker Desktop when you
+sign in" there.
+
 For an app on another computer the address must be `https`.
 
 ## Good to know
 
-- Previews go first. Whole videos run one at a time.
+- Previews go first. Whole videos run one at a time, and accounts take turns.
 - Old tapes took roughly twice their length here; larger pictures take longer.
 - If the worker stops, the job goes back in the queue after five minutes and continues from its last finished minute of
   video once the worker is back.

@@ -58,7 +58,7 @@ public sealed class Worker
             {
                 // A batch started from the command line keeps the graphics card; only short previews run beside it.
                 var busy = !_alongside && Process.GetProcessesByName("Simplz.Upscale").Any(p => p.Id != Environment.ProcessId);
-                using var response = await _web.PostAsJsonAsync("api/worker/next", new { PreviewsOnly = busy });
+                using var response = await _web.PostAsJsonAsync("api/worker/next", new { PreviewsOnly = busy, Unfinished = Unfinished() });
                 response.EnsureSuccessStatusCode();
                 if (problem != "") Log.Write("Connected again");
                 problem = "";
@@ -76,6 +76,10 @@ public sealed class Worker
             await Task.Delay(TimeSpan.FromSeconds(5));
         }
     }
+
+    /// <summary>Jobs that were interrupted here, so that the web app hands them out again at once.</summary>
+    private Guid[] Unfinished() => !Directory.Exists(_folder) ? [] :
+        [.. new DirectoryInfo(_folder).GetDirectories().Select(d => Guid.TryParseExact(d.Name, "N", out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Take(100)];
 
     private async Task ProcessAsync(Work work)
     {

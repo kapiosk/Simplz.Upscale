@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 using Simplz.Upscale.Web.Restore;
+using Simplz.Upscale.Web.Storage;
 
 namespace Simplz.Upscale.Web;
 
@@ -24,6 +25,9 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
         if (!(await credits.BalanceAsync(video.OwnerId)).CanStart)
             throw new RuleException("You have no processing minutes left. Your monthly minutes start again on the 1st.");
 
+        if (previewAt is null && await Stores.CurrentAsync(db, video.OwnerId) is null && (await credits.SpaceAsync(video.OwnerId)).IsFull)
+            throw new RuleException("Your storage is full, so there is no room for the result. Get more or connect your own storage on the Account page, or delete something.");
+
         var job = new RestoreJob
         {
             Id = Guid.NewGuid(), VideoId = video.Id, Settings = settings, Created = DateTimeOffset.UtcNow,
@@ -33,6 +37,42 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
         await db.SaveChangesAsync();
         return job;
     }
+
+    /// <summary>Says when and what a video is about. Restorations made later take this over.</summary>
+    public async Task DescribeAsync(Video video, string? taken, IEnumerable<string> albums, IEnumerable<string> people)
+    {
+        taken = taken?.Trim();
+        if (!string.IsNullOrEmpty(taken) && !IsDate(taken)) throw new RuleException("Write the date as 1987, 1987-12 or 1987-12-25.");
+        VideoTag[] tags = [.. Tags(TagKind.Album, albums), .. Tags(TagKind.Person, people)];
+        if (tags.Length > 60 || tags.Any(t => t.Name.Length > 60)) throw new RuleException("Use at most 60 albums and people for one video, each with at most 60 characters.");
+
+        await using var change = await db.Database.BeginTransactionAsync();
+        db.ChangeTracker.Clear(); // the old tags may be loaded
+        await db.Videos.Where(v => v.Id == video.Id).ExecuteUpdateAsync(s => s.SetProperty(v => v.Taken, string.IsNullOrEmpty(taken) ? null : taken));
+        await db.Tags.Where(t => t.VideoId == video.Id).ExecuteDeleteAsync();
+        db.Tags.AddRange(tags);
+        await db.SaveChangesAsync();
+        await change.CommitAsync();
+
+        IEnumerable<VideoTag> Tags(TagKind kind, IEnumerable<string> names) => names.Select(n => n.Trim()).Where(n => n != "").Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .Select(n => new VideoTag { VideoId = video.Id, Kind = kind, Name = n });
+    }
+
+    private static bool IsDate(string text) => (string[])["yyyy", "yyyy-MM", "yyyy-MM-dd"] is var formats &&
+        DateOnly.TryParseExact(text, formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date) && date.Year is >= 1850 and <= 2200;
+
+    /// <summary>Finds the text in the title, date, albums or people. Only for the owner's own videos.</summary>
+    public static IQueryable<Video> Search(IQueryable<Video> videos, string? text)
+    {
+        foreach (var word in (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(10))
+        {
+            var pattern = Like(word);
+            videos = videos.Where(v => EF.Functions.ILike(v.Title, pattern) || EF.Functions.ILike(v.Taken!, pattern) || v.Tags.Any(t => EF.Functions.ILike(t.Name, pattern)));
+        }
+        return videos;
+    }
+
+    public static string Like(string text) => "%" + text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
     /// <summary>Cancels a job of this owner. Time already spent on it still counts.</summary>
     public async Task<bool> CancelJobAsync(Guid jobId, string ownerId)

@@ -15,6 +15,16 @@ public sealed class AppUser : IdentityUser
     public string? ReferredById { get; set; }
     public bool ReferralRewarded { get; set; }
 
+    /// <summary>When this account last looked at its jobs; later results are counted in the menu.</summary>
+    public DateTimeOffset? JobsSeen { get; set; }
+
+    /// <summary>Where to announce finished videos: an ntfy topic, the account's email, or both.</summary>
+    public string? NotifyTopic { get; set; }
+    public bool NotifyEmail { get; set; }
+
+    /// <summary>The address this account uses for the site, for links in messages.</summary>
+    public string? SiteUrl { get; set; }
+
     /// <summary>Suspending is a lockout without an end. The short lockout after wrong passwords is not a suspension.</summary>
     public static readonly DateTimeOffset SuspendedUntil = new(9000, 1, 1, 0, 0, 0, TimeSpan.Zero);
     public bool IsSuspended => LockoutEnd >= SuspendedUntil;
@@ -26,7 +36,7 @@ public sealed class Policy
     public int Id { get; set; } = 1;
     public bool CreditsEnabled { get; set; }
     public int MonthlyMinutes { get; set; } = 300;
-    public int? StorageGB { get; set; }
+    public int? StorageGB { get; set; } = 10;
     public bool ReferralsEnabled { get; set; }
     public int NewMemberMinutes { get; set; } = 60;
     public int ReferrerMinutes { get; set; } = 60;
@@ -54,6 +64,57 @@ public sealed class CreditEntry
     public DateTimeOffset Created { get; set; }
 }
 
+public enum OfferKind { Minutes, Storage }
+
+/// <summary>Something the admin sells: extra minutes, paid once, or extra storage, paid every month.</summary>
+public sealed class Offer
+{
+    public Guid Id { get; set; }
+    public OfferKind Kind { get; set; }
+
+    /// <summary>Minutes, or GB.</summary>
+    public int Amount { get; set; }
+    public int PriceCents { get; set; }
+}
+
+/// <summary>Pending waits for the payment. Active and Unpaid are for storage, which is paid monthly.</summary>
+public enum PurchaseStatus { Pending, Paid, Active, Unpaid, Ended, Abandoned }
+
+/// <summary>What an account bought. The payment itself, and every card detail, stays at Stripe.</summary>
+public sealed class Purchase
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    public OfferKind Kind { get; set; }
+    public int Amount { get; set; }
+    public int PriceCents { get; set; }
+    public string Currency { get; set; } = "";
+    public string SessionId { get; set; } = "";
+    public string? SubscriptionId { get; set; }
+    public PurchaseStatus Status { get; set; }
+
+    /// <summary>Set once a monthly purchase was cancelled: the end of the time already paid for.</summary>
+    public DateTimeOffset? Ends { get; set; }
+    public DateTimeOffset Created { get; set; }
+}
+
+/// <summary>Remembers a deleted video until its backup is removed too.</summary>
+public sealed class DeletedVideo
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset When { get; set; }
+}
+
+public enum TagKind { Album, Person }
+
+/// <summary>An album a video is in, or a person who is in it. Only the owner sees these.</summary>
+public sealed class VideoTag
+{
+    public Guid VideoId { get; set; }
+    public TagKind Kind { get; set; }
+    public string Name { get; set; } = "";
+}
+
 public enum VideoStatus { Uploading, Queued, Processing, Ready, Failed }
 
 public sealed class Video
@@ -68,6 +129,10 @@ public sealed class Video
     public string? Error { get; set; }
     public string UploadHandle { get; set; } = "";
     public List<VideoPart> Parts { get; set; } = [];
+
+    /// <summary>When it was filmed, as exactly as known: 1987, 1987-12 or 1987-12-25.</summary>
+    public string? Taken { get; set; }
+    public List<VideoTag> Tags { get; set; } = [];
     public double Duration { get; set; }
     public int Width { get; set; }
     public int Height { get; set; }
@@ -175,6 +240,9 @@ public sealed class RestoreJob
 
     /// <summary>Time the worker spent on it.</summary>
     public double Seconds { get; set; }
+
+    /// <summary>The owner was told, or did not want to be.</summary>
+    public bool Notified { get; set; }
 }
 
 /// <summary>Lets a program, such as Claude, act for an account.</summary>

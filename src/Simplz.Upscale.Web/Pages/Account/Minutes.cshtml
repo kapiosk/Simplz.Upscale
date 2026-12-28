@@ -1,7 +1,7 @@
 @page
 @model MinutesModel
 @{ ViewData["Title"] = "Processing minutes"; var b = Model.Balance; string M(decimal m) => m.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture); }
-<p><a href="/account/profile">Account</a></p>
+<p><a href="/account/plan">Minutes and storage</a></p>
 <h1>Processing minutes</h1>
 <p class="hint">Minutes count while the restoration PC works on your videos, previews included. Jobs that fail are free.</p>
 @if (b.Limit is { } limit)

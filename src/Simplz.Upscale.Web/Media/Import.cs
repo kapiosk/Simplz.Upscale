@@ -56,16 +56,7 @@ public static class Import
         await db.SaveChangesAsync();
         try
         {
-            await using var input = File.OpenRead(file);
-            var parts = new List<(int, string)>();
-            var buffer = new byte[Uploads.PartSize];
-            int read;
-            while ((read = await input.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false)) > 0)
-            {
-                using var part = new MemoryStream(buffer, 0, read);
-                parts.Add((parts.Count + 1, await store.UploadPartAsync(video.OriginalPath, video.UploadHandle, parts.Count + 1, part, default)));
-            }
-            if (input.Position != size) throw new IOException($"{name} changed while it was being read.");
+            var parts = await SendAsync(store, video.OriginalPath, video.UploadHandle, file, size);
             await store.CompleteUploadAsync(video.OriginalPath, video.UploadHandle, parts, default);
         }
         catch
@@ -78,6 +69,21 @@ public static class Import
         video.Status = VideoStatus.Queued;
         await db.SaveChangesAsync();
         Console.WriteLine($"ADDED {name} ({size:N0} bytes)");
+    }
+
+    /// <summary>Sends a file in pieces and returns their tags.</summary>
+    public static async Task<List<(int, string)>> SendAsync(IObjectStore store, string path, string handle, string file, long size)
+    {
+        await using var input = File.OpenRead(file);
+        var parts = new List<(int, string)>();
+        var buffer = new byte[Uploads.PartSize];
+        int read;
+        while ((read = await input.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false)) > 0)
+        {
+            using var part = new MemoryStream(buffer, 0, read);
+            parts.Add((parts.Count + 1, await store.UploadPartAsync(path, handle, parts.Count + 1, part, default)));
+        }
+        return input.Position == size ? parts : throw new IOException($"{Path.GetFileName(file)} changed while it was being read.");
     }
 
     private static int Fail(string message)

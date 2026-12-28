@@ -40,6 +40,9 @@ public static class Uploads
 
         // Picking the same file again continues where it stopped.
         var owner = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        // One new upload at a time for each account, so that several at once cannot pass the storage limit together.
+        await using var change = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(7203, hashtext({owner}))", ct);
         var video = await db.Videos.Include(v => v.Parts).FirstOrDefaultAsync(v =>
             v.OwnerId == owner && v.Status == VideoStatus.Uploading && v.SourceId == null && v.FileName == name && v.Size == start.Size, ct);
         if (video is null)
@@ -49,12 +52,12 @@ public static class Uploads
                 Id = Guid.NewGuid(), OwnerId = owner, FileName = name, Title = Path.GetFileNameWithoutExtension(name), Size = start.Size,
                 StorageId = await Stores.CurrentAsync(db, owner, ct), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
             };
-            if (video.StorageId is null && Credits.StorageLimit(await db.Users.FirstAsync(u => u.Id == owner, ct), await credits.PolicyAsync(ct)) is { } gigabytes &&
-                await db.Videos.Where(v => v.OwnerId == owner && v.StorageId == null).SumAsync(v => v.Size, ct) + start.Size > gigabytes * (1L << 30))
-                return Results.BadRequest($"This would go over your {gigabytes} GB of storage. Delete something, or connect your own storage on the Account page.");
+            if (video.StorageId is null && await credits.SpaceAsync(owner, ct) is var space && !space.Fits(start.Size))
+                return Results.BadRequest($"This would go over your {space.LimitGB} GB of storage. Get more or connect your own storage on the Account page, or delete something.");
             video.UploadHandle = await (await stores.OfAsync(video, ct)).BeginUploadAsync(video.OriginalPath, ct);
             db.Videos.Add(video);
             await db.SaveChangesAsync(ct);
+            await change.CommitAsync(ct);
         }
         return Results.Ok(new { video.Id, PartSize, Parts = PartCount(video.Size), Have = video.Parts.Select(p => p.Number) });
     }

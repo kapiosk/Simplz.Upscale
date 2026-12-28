@@ -14,7 +14,10 @@ you share them without handing out the files.
 - **Keeps a library.** Accounts by invitation, uploads that survive a dropped connection, playback on phone and computer.
 - **Shares safely.** Links that are view-only, expire, and can have a password and the viewer's name over the picture.
 - **Shows its work.** A [Jobs page](docs/images/jobs.jpg) with live progress and the time left.
-- **Keeps you in charge.** An [admin page](docs/images/admin.jpg) with processing minutes, storage limits per account, and referral links.
+- **Keeps you in charge.** An [admin page](docs/images/admin.jpg) with processing minutes, storage limits per account, referral
+  links, and extra minutes or storage for sale through Stripe.
+- **Finds things again.** Albums, people, dates and search, which only the owner sees.
+- **Looks after itself.** Automatic backups to another drive, two-step sign-in, and a message when a video is finished.
 - **Works with Claude.** An MCP server lets Claude list videos, start restorations and manage shares.
 - **Stores where you like.** A bundled bucket, any S3-compatible service, or Azure. Each account can also use its own
   S3 bucket.
@@ -48,7 +51,7 @@ Only this computer can open the app at first. [Going online](docs/web-app.md#goi
 
 ## Documentation
 
-- [Web app](docs/web-app.md): settings, storage, sharing, Claude, backups, going online
+- [Web app](docs/web-app.md): settings, limits, selling, storage, sharing, Claude, backups, going online
 - [Restoration worker](docs/worker.md): requirements and setup
 - [Command-line tool](docs/command-line.md): restoring without the web app, and every setting
 
@@ -59,14 +62,22 @@ The web app is ASP.NET Core on .NET 11 with PostgreSQL. The restoration tool is 
 ```
 dotnet build Simplz.Upscale.csproj
 dotnet build src/Simplz.Upscale.Web
-python tests/e2e.py <url> <setup code> <worker token>
+python tests/e2e.py <url> <setup code> <worker token> <address of the fakes>
+python tests/backup.py <env file>
 ```
 
-The test goes from sign-up to deletion, and needs FFmpeg and an **empty, throwaway** copy of the app. Every push builds
-both programs and runs it against S3 storage and the Azure storage emulator (`tests/compose.azure.yaml`).
+The first test goes from sign-up to deletion. It needs FFmpeg and an **empty, throwaway** copy of the app started with
+`tests/compose.fakes.yaml`, which plays the part of Stripe, ntfy and an email server. The second destroys a copy of its
+own and restores it from its backup. Every push builds both programs and runs all of this on S3 storage and the Azure
+storage emulator.
 
 ## Built with
 
 [Video2X](https://github.com/k4yt3x/video2x) (AGPL-3.0, downloaded separately and run as its own program),
 [FFmpeg](https://ffmpeg.org), [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0, included) and
 [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (Apache-2.0).
+
+## Licence
+
+[GNU Affero General Public License 3.0](LICENSE). You may use, change and host it, also commercially. If you host a changed
+version for others, you have to offer them its source code: the link is at the bottom of every page, set by `SOURCE_URL`.

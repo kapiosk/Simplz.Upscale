@@ -13,7 +13,7 @@ namespace Simplz.Upscale.Web.Mcp;
 public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, IHttpContextAccessor http)
 {
     public sealed record VideoInfo(Guid Id, string Title, string Status, string Length, string PictureSize, string FileSize, string Owner,
-        Guid? RestoredFrom, int ActiveShares, string Page);
+        Guid? RestoredFrom, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People);
     public sealed record LinkInfo(Guid LinkId, string For, string Url, DateTimeOffset? Expires, bool Expired, bool ViewOnly, bool HasPassword, bool NameOverVideo, int TimesOpened);
     public sealed record AccountShare(string Email, string Name, bool ViewOnly);
     public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
@@ -26,15 +26,16 @@ public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, 
     private string Url(string path) => $"{Http.Request.Scheme}://{Http.Request.Host}{path}";
 
     [McpServerTool(Name = "list_videos", ReadOnly = true, OpenWorld = false), Description("Lists the videos in the user's library, newest first, including those other accounts shared with them.")]
-    public async Task<List<VideoInfo>> ListVideos([Description("Only titles containing this text")] string? search = null)
+    public async Task<List<VideoInfo>> ListVideos([Description("Only videos with these words in their title, or for the user's own videos also in the date, albums or people")] string? search = null)
     {
         var me = Me;
-        var query = db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Links).Include(v => v.Grants).AsSplitQuery()
+        var query = db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Tags).Include(v => v.Links).Include(v => v.Grants).AsSplitQuery()
             .Where(v => !v.IsPreview && v.Status != VideoStatus.Uploading && (v.OwnerId == me || (v.Status == VideoStatus.Ready && v.Grants.Any(g => g.UserId == me))));
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            query = query.Where(v => EF.Functions.ILike(v.Title, pattern));
+            var pattern = Library.Like(search);
+            var found = Library.Search(db.Videos.Where(v => v.OwnerId == me), search).Select(v => v.Id);
+            query = query.Where(v => v.OwnerId == me ? found.Contains(v.Id) : EF.Functions.ILike(v.Title, pattern));
         }
         return [.. (await query.OrderByDescending(v => v.Created).Take(200).ToListAsync()).Select(Describe)];
     }
@@ -46,6 +47,17 @@ public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, 
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.VideoId == videoId).OrderByDescending(j => j.Created).Take(10).ToListAsync();
         return new VideoDetails(Describe(video), [.. video.Links.OrderByDescending(l => l.Created).Select(Describe)],
             [.. video.Grants.Select(g => new AccountShare(g.User!.Email!, g.User.DisplayName, !g.AllowDownload))], [.. jobs.Select(Describe)]);
+    }
+
+    [McpServerTool(Name = "describe_video", Destructive = true, Idempotent = true, OpenWorld = false), Description("Sets when one of the user's own videos was filmed, its albums and the people in it. Anything left out stays as it is; an empty list or text clears it.")]
+    public async Task<VideoInfo> DescribeVideo(Guid videoId, [Description("1987, 1987-12 or 1987-12-25")] string? filmed = null, string[]? albums = null, string[]? people = null)
+    {
+        RequireChange();
+        var video = await MineAsync(videoId);
+        string[] Now(TagKind kind) => [.. video.Tags.Where(t => t.Kind == kind).Select(t => t.Name)];
+        await Try(async () => { await library.DescribeAsync(video, filmed ?? video.Taken, albums ?? Now(TagKind.Album), people ?? Now(TagKind.Person)); return true; });
+        db.ChangeTracker.Clear();
+        return Describe(await MineAsync(videoId));
     }
 
     [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected.")]
@@ -144,7 +156,7 @@ public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, 
     private async Task<Video> MineAsync(Guid id)
     {
         var me = Me;
-        return await db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
+        return await db.Videos.AsNoTracking().Include(v => v.Owner).Include(v => v.Tags).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
             .FirstOrDefaultAsync(v => v.Id == id && v.OwnerId == me) ?? throw new McpException("No video of yours has that id.");
     }
 
@@ -156,7 +168,10 @@ public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, 
 
     private VideoInfo Describe(Video v) => new(v.Id, v.Title, v.Status.ToString(), Pages.Show.Length(v.Duration), $"{v.Width} x {v.Height}", Pages.Show.Size(v.Size),
         v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null,
-        v.OwnerId == Me ? v.Links.Count(l => l.IsActive(DateTimeOffset.UtcNow)) + v.Grants.Count : 0, Url($"/video/{v.Id}"));
+        v.OwnerId == Me ? v.Links.Count(l => l.IsActive(DateTimeOffset.UtcNow)) + v.Grants.Count : 0, Url($"/video/{v.Id}"),
+        v.OwnerId == Me ? v.Taken : null, Names(v, TagKind.Album), Names(v, TagKind.Person));
+
+    private List<string>? Names(Video v, TagKind kind) => v.OwnerId == Me ? [.. v.Tags.Where(t => t.Kind == kind).Select(t => t.Name).Order()] : null;
 
     private LinkInfo Describe(ShareLink l) => new(l.Id, l.Label, Url($"/s/{l.Token}"), l.Expires, !l.IsActive(DateTimeOffset.UtcNow), !l.AllowDownload, l.PasswordHash is not null, l.Watermark, l.Views);
 

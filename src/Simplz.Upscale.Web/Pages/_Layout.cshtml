@@ -1,3 +1,11 @@
+@using Microsoft.EntityFrameworkCore
+@inject AppDb Db
+@inject IConfiguration Config
+@{
+    var signedIn = User.Identity?.IsAuthenticated == true && ViewData["Public"] is null;
+    var me = Simplz.Upscale.Web.Media.Access.UserId(User);
+    var news = !signedIn ? 0 : await Db.Jobs.CountAsync(j => j.Video!.OwnerId == me && j.PreviewAt == null && (j.Status == RestoreStatus.Done || j.Status == RestoreStatus.Failed) && j.LastSeen > (j.Video.Owner!.JobsSeen ?? j.Created));
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,12 +17,12 @@
 </head>
 <body>
     <header class="bar">
-        @if (User.Identity?.IsAuthenticated == true && ViewData["Public"] is null)
+        @if (signedIn)
         {
             <a class="brand" href="/">Simplz.Upscale</a>
             <nav>
                 <a href="/">Library</a>
-                <a href="/jobs">Jobs</a>
+                <a href="/jobs">Jobs @if (news > 0) { <span class="count" aria-label="@news new">@news</span> }</a>
                 <a href="/people">People</a>
                 @if (User.HasClaim(AdminClaim.Name, "true")) { <a href="/admin">Admin</a> }
                 <a href="/account/profile">Account</a>
@@ -27,6 +35,7 @@
         }
     </header>
     <main>@RenderBody()</main>
+    <footer><a href="@(Config["SourceUrl"] is { Length: > 0 } source ? source : "https://github.com/kapiosk/Simplz.Upscale")">Source code</a> (AGPL-3.0)</footer>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

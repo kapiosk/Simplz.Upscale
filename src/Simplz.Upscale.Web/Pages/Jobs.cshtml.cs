@@ -37,6 +37,7 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
             .OrderBy(j => j.Status == RestoreStatus.Queued).ThenBy(j => j.PreviewAt == null).ThenBy(j => j.Created).ToListAsync();
         var ended = await mine.Where(j => j.Status != RestoreStatus.Running && j.Status != RestoreStatus.Queued)
             .OrderByDescending(j => j.Created).Take(30).ToListAsync();
+        await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.JobsSeen, DateTimeOffset.UtcNow));
         View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me));
     }
 }

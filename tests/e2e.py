@@ -1,10 +1,11 @@
-"""End-to-end check of the web app. Usage: python tests/e2e.py <base url> <setup code> <worker token> [own]
-"own" also tests an account's own bucket; it needs tests/compose.azure.yaml.
+"""End-to-end check of the web app. Usage: python tests/e2e.py <base url> <setup code> <worker token> <address of the fakes> [own]
+Needs tests/compose.fakes.yaml. "own" also tests an account's own bucket; it needs tests/compose.azure.yaml.
 Needs an empty app (it creates the first account) and ffmpeg on the PATH. Never run it against real data."""
-import html, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 # Windows tries localhost as IPv6 first and then waits two seconds for each request.
-BASE, SETUP, WORKER, OWN = sys.argv[1].rstrip('/').replace('//localhost', '//127.0.0.1'), sys.argv[2], sys.argv[3], 'own' in sys.argv[4:]
+BASE, FAKES = (a.rstrip('/').replace('//localhost', '//127.0.0.1') for a in (sys.argv[1], sys.argv[4]))
+SETUP, WORKER, OWN = sys.argv[2], sys.argv[3], 'own' in sys.argv[5:]
 failed = []
 
 def check(name, ok, detail=''):
@@ -207,6 +208,8 @@ check('preview stays out of the library', '(preview)' not in owner.get('/')[1].d
 full = json.loads(worker.call('next', {'previewsOnly': False})[1])
 check('whole video comes next', full['start'] is None)
 check('running job is given out once', worker.call('next', {'previewsOnly': False})[0] == 204)
+r = worker.call('next', {'previewsOnly': False, 'unfinished': [full['id']]})
+check('restarted worker gets its job back at once', r[0] == 200 and json.loads(r[1])['id'] == full['id'])
 check('finished job is closed to the worker', worker.call(job['id'] + '/source', method='GET')[0] == 404)
 deliver(full, data)
 library = owner.get('/')[1].decode()
@@ -239,7 +242,7 @@ check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner
 check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
 check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
 tools = {t['name']: t for t in writer.rpc('tools/list')[1]['result']['tools']}
-check('MCP offers its nine tools', set(tools) == {'list_videos', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
+check('MCP offers its ten tools', set(tools) == {'list_videos', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
 ok, found_videos = reader.tool('list_videos', search='1987')
 check('MCP finds a video by title', ok and any(v['id'] == video for v in found_videos), found_videos)
 check('MCP search treats % as text', reader.tool('list_videos', search='%') == (True, []))
@@ -389,6 +392,135 @@ check('suspended account cannot sign in', b'suspended' in r[1])
 check('its links and tokens stop', stranger.get(link[0])[0] == 404 and newbie_token.rpc('tools/list')[0] == 401)
 owner.form(f'/admin?id={newbie_id}&on=False', 'Suspend')
 check('allowing again restores them', b'Your videos' in Browser().form('/account/login', email='newbie@example.com', password=password)[1] and stranger.get(link[0])[0] == 200)
+
+# Buying minutes and storage
+newbie = Browser(); newbie.form('/account/login', email='newbie@example.com', password=password)  # suspending signed them out
+fake = lambda path: json.loads(urllib.request.urlopen(FAKES + path).read())
+plan = lambda who, query='': html.unescape(who.get('/account/plan' + query)[1].decode())
+check('nothing is for sale at first', 'Get more' not in plan(newbie))
+check('impossible price is refused', 'was not saved' in admin('Offer', kind='Minutes', amount=60, price='0.1'))
+admin('Offer', kind='Minutes', amount=60, price='4.99'); admin('Offer', kind='Storage', amount=5, price='2')
+admin('Limits', newbie_id, minutes=0, storage=0)
+text = plan(newbie)
+check('offers and used storage are shown', '4.99 EUR' in text and '2.00 EUR every month' in text and 'of 0 GB' in text and 'storage is full' in text, text[-2500:])
+check('an account without limits is offered nothing', 'Get more' not in plan(owner) and plan(owner).count('No limit') == 1)
+check('full storage refuses restoring', 'storage is full' in newbie.form('/restore/' + theirs, 'Full', **settings)[1].decode() or 'no processing minutes' in newbie.form('/restore/' + theirs, 'Full', **settings)[1].decode())
+def buy(what):
+    offer = re.search(r'name="offer" value="([0-9a-f-]{36})">\s*<strong>' + what, plan(newbie))[1]
+    session = newbie.form('/account/plan', 'Buy', offer=offer)[2].url.split('session=')[1]
+    form = fake('/_sessions')[session]['form']
+    return session, form, '?paid=' + form['success_url'].split('paid=')[1]
+minutes_left = lambda: float(re.search(r'([\d.]+) minutes left', own_page(newbie))[1])
+before = minutes_left()
+session, form, back = buy('60 minutes')
+check('Stripe gets the right order', form['mode'] == 'payment' and form['line_items[0][price_data][unit_amount]'] == '499' and form['line_items[0][price_data][currency]'] == 'eur' and form['customer_email'] == 'newbie@example.com', form)
+check('coming back without paying gives nothing', 'not arrived yet' in plan(newbie, back) and minutes_left() == before)
+fake(f'/_set/{session}/' + urllib.parse.quote(json.dumps({'status': 'complete'})))
+check('a bank payment on its way gives nothing yet', 'not arrived yet' in plan(newbie, back) and minutes_left() == before)
+fake('/_pay/' + session)
+text = plan(newbie, back)
+check('paid minutes arrive', 'Thank you' in text and minutes_left() == before + 60, minutes_left())
+plan(newbie, back)
+check('paid minutes arrive only once', minutes_left() == before + 60 and own_page(newbie).count('Bought') == 1)
+session, form, back = buy('5 GB')
+check('storage is a monthly order', form['mode'] == 'subscription' and form['line_items[0][price_data][recurring][interval]'] == 'month', form)
+fake('/_pay/' + session)
+check('paid storage arrives', 'Thank you' in plan(newbie, back) and 'of 5 GB' in plan(newbie) and newbie.api('POST', '/api/uploads', {'fileName': 'y.mkv', 'size': 100})[0] == 200)
+check('admin sees the subscription', '1 storage subscriptions' in admin('Limits', newbie_id, minutes=0, storage=0))
+bought = re.search(r'purchase=([0-9a-f-]{36})', plan(newbie))[1]
+check('others cannot cancel it', friend.form('/account/plan?purchase=' + bought, 'Cancel')[0] == 404 if '__RequestVerificationToken' in plan(friend) else True)
+newbie.form('/account/plan?purchase=' + bought, 'Cancel')
+check('cancelled storage stays until the paid end', 'works until 1 Jan 2030' in plan(newbie) and 'of 5 GB' in plan(newbie))
+fake(f"/_sub/{session.replace('cs_', 'sub_')}/unpaid")
+check('unpaid storage is on hold', 'the last payment failed' in plan(newbie) and 'of 0 GB' in plan(newbie))
+fake(f"/_sub/{session.replace('cs_', 'sub_')}/canceled")
+check('storage ends with the subscription and nothing is deleted', 'Ended' in plan(newbie) and 'of 0 GB' in plan(newbie) and 'data-stream' in newbie.get('/video/' + theirs)[1].decode())
+r = newbie.api('POST', '/api/uploads', {'fileName': 'z.mkv', 'size': 100})
+check('uploads stop when over the limit', r[0] == 400 and b'0 GB' in r[1])
+admin('Limits', newbie_id)
+
+# Accounts take turns
+while (left := take()): worker.call(left['id'] + '/fail', {'message': 'x'})
+def queue(who, id): return re.findall(r'job=([0-9a-f-]{36})', who.form('/restore/' + id, 'Full', **settings)[1].decode())
+owners = re.search(r'/video/([0-9a-f-]{36})', owner.get('/')[1].decode())[1]
+newbie.form('/restore/' + theirs, 'Full', **settings); worker.call(take()['id'] + '/fail', {'message': 'x'})
+owner.form('/restore/' + owners, 'Full', **settings); worker.call(take()['id'] + '/fail', {'message': 'x'})
+owner.form('/restore/' + owners, 'Full', **settings); owner.form('/restore/' + owners, 'Full', **settings)
+newbie.form('/restore/' + theirs, 'Full', **settings)
+turns = []
+while (left := take()):
+    turns.append('newbie' if left['id'] in newbie.get('/jobs')[1].decode() else 'owner'); worker.call(left['id'] + '/fail', {'message': 'x'})
+check('accounts take turns', turns == ['newbie', 'owner', 'owner'], turns)
+
+# Albums, people, dates and search
+page = '/video/' + theirs
+newbie.form(page, 'Details', taken='1987-12', albums='Christmas, Χωριό, christmas', people='Μαρία')
+text = html.unescape(newbie.get(page)[1].decode())
+check('details are saved once each', 'value="1987-12"' in text and 'value="Christmas, Χωριό"' in text and 'value="Μαρία"' in text)
+newbie.form(page, 'Details', taken='1987-13', albums='', people='')
+text = html.unescape(newbie.get(page)[1].decode())
+check('wrong date is refused and changes nothing', 'Χωριό' in text and '1987-13' not in text)
+found = lambda who, **q: theirs in who.get('/?' + urllib.parse.urlencode(q))[1].decode()
+check('search finds title, date, album and person', all(found(newbie, q=q) for q in ('newbie', '1987', 'χωρι', 'μαρία christmas')) and not found(newbie, q='1988') and not found(newbie, q='%'))
+check('albums and people filter', found(newbie, album='Christmas') and found(newbie, person='Μαρία') and not found(newbie, album='Christmas', person='Nobody'))
+check('every order works', all(found(newbie, sort=s) for s in ('oldest', 'newest', 'title')))
+newbie.form(page, 'Grant', email='friend@example.com')
+text = html.unescape(friend.get(page)[1].decode()) + html.unescape(friend.get('/?q=newbie')[1].decode())
+check('albums and people stay private', theirs in text and 'Μαρία' not in text and 'Χωριό' not in text and '1987-12' not in text and not found(friend, q='Μαρία'))
+newbie_token = Mcp(token(newbie, 'Details', canChange='true'))
+r = newbie_token.tool('describe_video', videoId=theirs, people=['Μαρία', 'Νίκος'])
+check('Claude can describe videos and keeps the rest', 'Νίκος' in json.dumps(r, ensure_ascii=False) and 'Χωριό' in html.unescape(newbie.get(page)[1].decode()), r)
+check('Claude finds by person', theirs in json.dumps(newbie_token.tool('list_videos', search='Νίκος')))
+
+# Notifications
+note = lambda **f: html.unescape(newbie.form('/account/notifications', **f)[1].decode())
+check('wrong notification address is refused', 'not an ntfy address' in note(topic='https://ntfy.sh/a/b') and 'not an ntfy address' in note(topic='file:///etc'))
+if OWN: text = note(topic='http://fakes/my-topic', email='true', test='true')
+else:
+    check('private notification address is refused', 'not an ntfy address' in note(topic='http://fakes/my-topic') and 'could not be reached' in note(topic='https://fakes/my-topic', test='true'))
+    text = note(topic='', email='true', test='true')
+check('test notification is sent', 'a test was sent' in text and any(m.get('mail') and 'newbie@example.com' in m['to'][0] for m in fake('/_messages')), text[-1500:])
+newbie.get('/jobs')
+badge = lambda who: 'class="count"' in who.get('/')[1].decode()
+check('no news after looking at the jobs', not badge(newbie))
+newbie.form('/restore/' + theirs, 'Full', **settings); job = take(); deliver(job, data)
+check('menu shows the finished video', badge(newbie))
+for _ in range(60):
+    news = [m for m in fake('/_messages') if 'ready' in json.dumps(m)]
+    if len(news) >= (2 if OWN else 1): break
+    time.sleep(1)
+check('owner is told once when it can be watched', len(news) == (2 if OWN else 1) and (not OWN or any(m.get('topic') == 'my-topic' and 'Newbie' in m['message'] and '/video/' in m['click'] for m in news)), news)
+result = re.search(r'/video/([0-9a-f-]{36})', newbie.get('/?q=restored')[1].decode())[1]
+check('restored video keeps date, albums and people', 'Χωριό' in html.unescape(newbie.get('/video/' + result)[1].decode()) and found(newbie, q='1987'))
+newbie.get('/jobs'); check('news go away after looking', not badge(newbie))
+
+# Two-step sign-in
+def totp(key, shift=0):
+    digest = hmac.new(base64.b32decode(key + '=' * (-len(key) % 8)), (int(time.time()) // 30 + shift).to_bytes(8, 'big'), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return f"{(int.from_bytes(digest[at:at + 4], 'big') & 0x7fffffff) % 1000000:06d}"
+text = newbie.get('/account/twostep')[1].decode()
+key = re.search(r'aria-label="Key" value="(\w+)"', text)[1]
+check('setup shows a QR code', '<path d="M' in text)
+right = totp(key); wrong = f'{(int(right) + 1) % 1000000:06d}'
+check('wrong code does not turn it on', 'not right' in newbie.form('/account/twostep', 'On', code=wrong)[1].decode())
+text = newbie.form('/account/twostep', 'On', code=totp(key))[1].decode()
+codes = html.unescape(re.search(r'<pre>(.*?)</pre>', text, re.S)[1]).split()
+check('right code turns it on', 'It is on' in text and len(codes) == 10, text[-1200:])
+def sign_in():
+    b = Browser(); r = b.form('/account/login', email='newbie@example.com', password=password); return b, r
+b, r = sign_in()
+check('password alone is not enough', b'Enter your code' in r[1] and '/account/login' in b.get('/')[2].url)
+check('wrong code is refused', b'not right' in b.form('/account/code', code=wrong)[1] and '/account/login' in b.get('/')[2].url)
+check('right code signs in', b'Your videos' in b.form('/account/code', code=totp(key))[1])
+b, r = sign_in(); check('recovery code signs in', b'Your videos' in b.form('/account/code', code=codes[0])[1])
+b, r = sign_in(); check('recovery code works once', b'not right' in b.form('/account/code', code=codes[0])[1])
+for _ in range(9): r = b.form('/account/code', code='nope-nope')
+check('guessing codes locks the account for a while', b'Too many wrong tries' in r[1])
+check('turning it off needs the password', 'not right' in newbie.form('/account/twostep', 'Off', password='x')[1].decode())
+admin('OneStep', newbie_id); admin('Suspend', newbie_id + '&on=False')
+b, r = sign_in(); check('admin can turn it off for a member', b'Your videos' in r[1])
+check('pages offer the source code', b'AGPL-3.0' in stranger.get('/account/login')[1])
 
 first = Browser()
 first.form('/account/login', email='owner@example.com', password=password)

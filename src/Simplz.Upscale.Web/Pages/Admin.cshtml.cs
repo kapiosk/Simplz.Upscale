@@ -12,7 +12,7 @@ using Simplz.Upscale.Web.Restore;
 namespace Simplz.Upscale.Web.Pages;
 
 /// <summary>For the first account. Shows amounts, never the titles of other people's videos.</summary>
-public sealed class AdminModel(AppDb db, Credits credits, UserManager<AppUser> users, WorkerState worker) : PageModel
+public sealed class AdminModel(AppDb db, Credits credits, UserManager<AppUser> users, WorkerState worker, Payments payments, Backup backup) : PageModel
 {
     public sealed record Person(AppUser User, int Videos, long Bytes, decimal Processed, Credits.Balance Balance, int? StorageLimit, string? InvitedBy);
 
@@ -32,6 +32,10 @@ public sealed class AdminModel(AppDb db, Credits credits, UserManager<AppUser> u
     public int Waiting { get; private set; }
     public int Running { get; private set; }
     public WorkerState Worker => worker;
+    public Payments Payments => payments;
+    public Backup Backup => backup;
+    public List<Offer> Offers { get; private set; } = [];
+    public int Subscriptions { get; private set; }
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
 
@@ -55,9 +59,13 @@ public sealed class AdminModel(AppDb db, Credits credits, UserManager<AppUser> u
         var used = await db.Credits.Where(c => c.Created >= month).GroupBy(c => c.UserId)
             .Select(g => new { g.Key, Minutes = g.Sum(c => c.Minutes), Allowance = g.Sum(c => c.FromAllowance) }).ToDictionaryAsync(g => g.Key);
         var extra = await db.Credits.GroupBy(c => c.UserId).Select(g => new { g.Key, Sum = g.Sum(c => c.Extra) }).ToDictionaryAsync(g => g.Key, g => g.Sum);
+        var bought = await db.Purchases.Where(p => p.Kind == OfferKind.Storage && p.Status == PurchaseStatus.Active).GroupBy(p => p.UserId)
+            .Select(g => new { g.Key, Sum = g.Sum(p => p.Amount), Count = g.Count() }).ToDictionaryAsync(g => g.Key);
+        Subscriptions = bought.Values.Sum(b => b.Count);
+        Offers = await db.Offers.AsNoTracking().OrderBy(o => o.Kind).ThenBy(o => o.PriceCents).ToListAsync();
         People = [.. accounts.Select(u => new Person(u, videos.GetValueOrDefault(u.Id), bytes.GetValueOrDefault(u.Id), used.GetValueOrDefault(u.Id)?.Minutes ?? 0,
             new Credits.Balance(Credits.MinutesLimit(u, Policy), used.GetValueOrDefault(u.Id)?.Allowance ?? 0, extra.GetValueOrDefault(u.Id)),
-            Credits.StorageLimit(u, Policy), u.ReferredById is { } by ? names.GetValueOrDefault(by) : null))];
+            Credits.StorageLimit(u, Policy, bought.GetValueOrDefault(u.Id)?.Sum ?? 0), u.ReferredById is { } by ? names.GetValueOrDefault(by) : null))];
         Waiting = await db.Jobs.CountAsync(j => j.Status == RestoreStatus.Queued);
         Running = await db.Jobs.CountAsync(j => j.Status == RestoreStatus.Running);
     }
@@ -90,6 +98,27 @@ public sealed class AdminModel(AppDb db, Credits credits, UserManager<AppUser> u
         credits.Give(id, minutes, string.IsNullOrWhiteSpace(note) ? "From the admin" : note.Trim());
         await db.SaveChangesAsync();
         return Saved($"{minutes} minutes {(minutes > 0 ? "given to" : "taken from")} {user.DisplayName}.");
+    }
+
+    public async Task<IActionResult> OnPostOfferAsync(OfferKind kind, [Range(1, 100000)] int amount, [Range(0.5, 10000)] decimal price)
+    {
+        if (!ModelState.IsValid || !Enum.IsDefined(kind) || await db.Offers.CountAsync() >= 20) return await RefuseAsync();
+        db.Offers.Add(new Offer { Id = Guid.NewGuid(), Kind = kind, Amount = amount, PriceCents = (int)Math.Round(price * 100) });
+        await db.SaveChangesAsync();
+        return Saved("Offer added.");
+    }
+
+    public async Task<IActionResult> OnPostRemoveOfferAsync(Guid id)
+    {
+        await db.Offers.Where(o => o.Id == id).ExecuteDeleteAsync();
+        return Saved("Offer removed. Whoever already bought it keeps it.");
+    }
+
+    public async Task<IActionResult> OnPostOneStepAsync(string id)
+    {
+        if (await users.FindByIdAsync(id) is not { } user) return NotFound();
+        await Account.TwoStepModel.TurnOffAsync(users, user);
+        return Saved($"{user.DisplayName} can sign in with only the password.");
     }
 
     public async Task<IActionResult> OnPostSuspendAsync(string id, bool on)

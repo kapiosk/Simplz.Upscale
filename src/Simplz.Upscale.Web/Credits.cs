@@ -12,6 +12,13 @@ public sealed class Credits(AppDb db)
 {
     public const int Unlimited = -1;
 
+    /// <summary>LimitGB is empty when the account has no limit. Only files in the app's own storage count.</summary>
+    public sealed record Space(int? LimitGB, long Used)
+    {
+        public bool Fits(long more) => LimitGB is not { } gb || Used + more <= gb * (1L << 30);
+        public bool IsFull => LimitGB is { } gb && Used >= gb * (1L << 30);
+    }
+
     /// <summary>Limit is empty when the account has no limit.</summary>
     public sealed record Balance(int? Limit, decimal UsedThisMonth, decimal Extra)
     {
@@ -26,7 +33,16 @@ public sealed class Credits(AppDb db)
     public static int? MinutesLimit(AppUser user, Policy policy) =>
         !policy.CreditsEnabled ? null : Limit(user.MonthlyMinutes, user.IsAdmin ? null : policy.MonthlyMinutes);
 
-    public static int? StorageLimit(AppUser user, Policy policy) => Limit(user.StorageGB, user.IsAdmin ? null : policy.StorageGB);
+    /// <summary>Storage that was bought comes on top of the account's own or the general limit.</summary>
+    public static int? StorageLimit(AppUser user, Policy policy, int bought) => Limit(user.StorageGB, user.IsAdmin ? null : policy.StorageGB) + bought;
+
+    public async Task<Space> SpaceAsync(string userId, CancellationToken ct = default)
+    {
+        var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
+        var bought = await db.Purchases.Where(p => p.UserId == userId && p.Kind == OfferKind.Storage && p.Status == PurchaseStatus.Active).SumAsync(p => p.Amount, ct);
+        return new Space(StorageLimit(user, await PolicyAsync(ct), bought),
+            await db.Videos.Where(v => v.OwnerId == userId && v.StorageId == null).SumAsync(v => v.Size, ct));
+    }
 
     private static int? Limit(int? own, int? general) => own switch { null => general, < 0 => null, _ => own };
 

@@ -23,7 +23,7 @@ public sealed class VideoModel(AppDb db, Access access, Stores stores, Library l
     {
         var id = Guid.Parse((string)RouteData.Values["id"]!);
         var me = Access.UserId(User);
-        var video = await db.Videos.Include(v => v.Source).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
+        var video = await db.Videos.Include(v => v.Source).Include(v => v.Tags).Include(v => v.Links).Include(v => v.Grants).ThenInclude(g => g.User).AsSplitQuery()
             .FirstOrDefaultAsync(v => v.Id == id && (v.OwnerId == me || v.Grants.Any(g => g.UserId == me)));
         if (video is null || (video.OwnerId != me && !HttpMethods.IsGet(Request.Method)))
         {
@@ -74,6 +74,15 @@ public sealed class VideoModel(AppDb db, Access access, Stores stores, Library l
         return await SaveAsync();
     }
 
+    public async Task<IActionResult> OnPostDetailsAsync(string? taken, string? albums, string? people)
+    {
+        try { await library.DescribeAsync(Video, taken, (albums ?? "").Split(','), (people ?? "").Split(',')); }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return RedirectToPage(new { Video.Id });
+    }
+
+    public string Names(TagKind kind) => string.Join(", ", Video.Tags.Where(t => t.Kind == kind).Select(t => t.Name).Order());
+
     public async Task<IActionResult> OnPostDeleteAsync()
     {
         try { await DeleteFilesAsync(); }
@@ -82,7 +91,11 @@ public sealed class VideoModel(AppDb db, Access access, Stores stores, Library l
             Message = "The storage did not answer, so nothing was deleted from the library. If the video is in your own bucket, check it on the Account page.";
             return RedirectToPage(new { Video.Id });
         }
+        await using var change = await db.Database.BeginTransactionAsync();
+        db.Deleted.Add(new DeletedVideo { Id = Video.Id, When = DateTimeOffset.UtcNow }); // its backup follows later
+        await db.SaveChangesAsync();
         await db.Videos.Where(v => v.Id == Video.Id).ExecuteDeleteAsync();
+        await change.CommitAsync();
         return Redirect(Video.IsPreview && Video.SourceId is { } source ? $"/restore/{source}" : "/");
     }
 

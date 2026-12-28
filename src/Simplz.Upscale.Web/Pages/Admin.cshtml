@@ -13,6 +13,16 @@
     <div><dt>Restoration PC</dt><dd>@(!Model.Worker.IsConnected ? "Not connected" : Model.Running > 0 ? "Working" : "Ready")</dd></div>
 </dl>
 
+<h2>Backup</h2>
+@if (!Model.Backup.IsOn) { <p class="hint">Off. Set BACKUP_FOLDER to a folder on another drive to turn it on.</p> }
+else
+{
+    var last = Model.Backup.LastDatabase;
+    <p>@(Model.Backup.Waiting == 0 ? "All videos are copied." : $"{Model.Backup.Waiting} videos are still to be copied.") @(last is null ? "The database is not saved yet." : $"Database last saved {last:d MMM yyyy, HH:mm} UTC.")</p>
+    @if (Model.Backup.Problem is { } problem) { <p class="error" role="alert">The backup has a problem: @problem</p> }
+    else if (last < DateTimeOffset.UtcNow.AddDays(-2)) { <p class="error" role="alert">The database has not been saved for two days. Check that the backup container is running.</p> }
+}
+
 <h2>Limits and referrals</h2>
 <form method="post" asp-page-handler="Policy" class="stack narrow">
     <label class="check"><input type="checkbox" name="Policy.CreditsEnabled" value="true" checked="@p.CreditsEnabled"> Limit processing minutes</label>
@@ -23,6 +33,24 @@
     <label>Extra minutes for who invited them <input type="number" name="Policy.ReferrerMinutes" min="0" max="10000" value="@p.ReferrerMinutes" required><small>Given when the new member's first whole video is finished</small></label>
     <label>New members per person, at most <input type="number" name="Policy.MaxReferrals" min="0" max="1000" value="@p.MaxReferrals" required></label>
     <button>Save</button>
+</form>
+
+<h2>For sale</h2>
+@if (!Model.Payments.IsReady) { <p class="hint">Members cannot buy yet. Add your Stripe key as STRIPE_SECRET_KEY in .env to start selling.</p> }
+else { <p class="hint">Payments go to your Stripe account@(Model.Payments.IsTest ? ", in test mode" : ""). @Model.Subscriptions storage subscriptions are active. Refund people in Stripe, and take minutes back below.</p> }
+<p class="hint">Minutes are only offered while processing minutes are limited, and storage only while storage is.</p>
+@foreach (var o in Model.Offers)
+{
+    <div class="share row">
+        <strong>@Payments.Describe(o.Kind, o.Amount)</strong><span>@Payments.Price(o.PriceCents, Model.Payments.Currency)@(o.Kind == OfferKind.Storage ? " a month" : "")</span>
+        <form method="post" asp-page-handler="RemoveOffer" asp-route-id="@o.Id"><button class="link danger">Remove</button></form>
+    </div>
+}
+<form method="post" asp-page-handler="Offer" class="stack narrow">
+    <label>Sell <select name="kind"><option value="Minutes">Processing minutes, paid once</option><option value="Storage">Storage, paid monthly</option></select></label>
+    <label>How many minutes or GB <input type="number" name="amount" min="1" max="100000" required></label>
+    <label>Price in @Model.Payments.Currency.ToUpperInvariant() <input type="number" name="price" min="0.5" max="10000" step="0.01" required></label>
+    <button class="secondary">Add offer</button>
 </form>
 
 <h2>Accounts</h2>
@@ -46,6 +74,10 @@
             <label>Reason <input name="note" maxlength="100"><small>The member can see this</small></label>
             <button class="secondary">Give minutes</button>
         </form>
+        @if (u.TwoFactorEnabled)
+        {
+            <form method="post" asp-page-handler="OneStep" asp-route-id="@u.Id" data-confirm="Turn off two-step sign-in for @u.DisplayName? Only do this when you are sure it is them asking."><button class="link danger">Turn off two-step sign-in</button></form>
+        }
         @if (!u.IsAdmin)
         {
             <form method="post" asp-page-handler="Suspend" asp-route-id="@u.Id" asp-route-on="@(!u.IsSuspended)" data-confirm="@(u.IsSuspended ? null : $"Suspend {u.DisplayName}? They are signed out, and their share links and jobs stop until you undo it. Nothing is deleted.")">
