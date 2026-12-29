@@ -11,6 +11,7 @@ services:
       ConnectionStrings__Database: Host=db;Database=upscale;Username=upscale;Password=${DB_PASSWORD:?set it in .env}
       SetupCode: ${SETUP_CODE:-}
       WorkerToken: ${WORKER_TOKEN:-}
+      PublicUrl: ${PUBLIC_URL:-}
       BehindProxy: ${BEHIND_PROXY:-false}
       AllowPrivateStorage: ${ALLOW_PRIVATE_STORAGE:-false}
       FormPostsPerMinute: ${FORM_POSTS_PER_MINUTE:-10}
@@ -30,7 +31,8 @@ services:
       Smtp__Port: ${SMTP_PORT:-587}
       Smtp__User: ${SMTP_USER:-}
       Smtp__Password: ${SMTP_PASSWORD:-}
-      Smtp__From: ${SMTP_FROM:-}
+      Email__From: ${EMAIL_FROM:-${SMTP_FROM:-}}
+      Brevo__ApiKey: ${BREVO_API_KEY:-}
       SourceUrl: ${SOURCE_URL:-}
     volumes: ["work:/work", "${BACKUP_FOLDER:-backup}:/backup"]
     depends_on:

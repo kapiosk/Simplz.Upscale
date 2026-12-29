@@ -7,7 +7,7 @@ services:
       Smtp__Host: fakes
       Smtp__Port: 25
       Smtp__Tls: "false"
-      Smtp__From: app@example.com
+      Email__From: Family videos <app@example.com>
     depends_on: [fakes]
   fakes:
     image: python:3.14-alpine

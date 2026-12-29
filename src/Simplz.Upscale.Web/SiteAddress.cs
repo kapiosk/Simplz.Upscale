@@ -1,0 +1,20 @@
+namespace Simplz.Upscale.Web;
+
+/// <summary>The address in links that are given to others: PublicUrl when set, otherwise the one the visitor used.</summary>
+public sealed class SiteAddress
+{
+    private readonly Uri? _public;
+
+    public SiteAddress(IConfiguration settings)
+    {
+        if (settings["PublicUrl"] is not { Length: > 0 } text) return;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out _public) || _public.Scheme is not ("http" or "https") || _public.PathAndQuery != "/")
+            throw new InvalidOperationException($"PUBLIC_URL must look like https://videos.example.com, not '{text}'");
+    }
+
+    public string For(HttpRequest request) => _public?.GetLeftPart(UriPartial.Authority) ?? $"{request.Scheme}://{request.Host}";
+
+    /// <summary>True for a visitor who came to the public address without its encryption.</summary>
+    public bool ShouldBeHttps(HttpRequest request) =>
+        _public?.Scheme == "https" && !request.IsHttps && string.Equals(request.Host.Host, _public.Host, StringComparison.OrdinalIgnoreCase);
+}

@@ -72,7 +72,8 @@ The Jobs menu shows how many results are new. On Account → Notifications, each
 
 - **ntfy**, a free phone app. Choose a long random topic: anyone who knows it can read the messages, which contain the
   video's title. An ntfy server on your own network needs `ALLOW_PRIVATE_STORAGE=true`.
-- **Email**, once the `SMTP_` lines in `.env` are filled in.
+- **Email**, once `EMAIL_FROM` and either `BREVO_API_KEY` or the `SMTP_` lines in `.env` are filled in. With Brevo, verify
+  the sender there first. To try it, use "send a test" on Account → Notifications: an admin also sees why a test failed.
 
 ## Storage
 
@@ -108,8 +109,10 @@ Claude on the web and phone need OAuth sign-in, which the app does not have yet.
 ## Going online
 
 - **Home network:** set `BIND=0.0.0.0` and open `http://<this computer's address>:8490`. The connection is not encrypted.
-- **Internet:** put a reverse proxy with HTTPS in front and set `BEHIND_PROXY=true`. Only do that when the app cannot be
-  reached around the proxy, because it then trusts the visitor address that the proxy sends.
+- **Internet:** put a reverse proxy or tunnel with HTTPS in front, and set `PUBLIC_URL=https://videos.example.com` and
+  `BEHIND_PROXY=true`. Links you share, invites and notifications then use that address, also when you make them at home,
+  and visitors who come without HTTPS are sent to it. The app trusts the visitor address that the proxy sends, so whoever
+  can reach it around the proxy can get past the limit on sign-in tries per address (accounts still lock after eight).
 
 ## Backups
 

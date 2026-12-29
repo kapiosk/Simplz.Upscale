@@ -8,14 +8,14 @@ using Simplz.Upscale.Web.Media;
 
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed class PeopleModel(AppDb db, UserManager<AppUser> users) : PageModel
+public sealed class PeopleModel(AppDb db, SiteAddress address, UserManager<AppUser> users) : PageModel
 {
     public bool IsAdmin { get; private set; }
     public List<AppUser> Users { get; private set; } = [];
     public List<Invite> Invites { get; private set; } = [];
     public string? ResetUrl { get; private set; }
 
-    public string UrlFor(string path) => $"{Request.Scheme}://{Request.Host}{path}";
+    public string UrlFor(string path) => $"{address.For(Request)}{path}";
 
     public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
     {

@@ -1,4 +1,6 @@
 # Test only: also adds a second bucket that plays the part of an account's own storage.
+# Email goes through Brevo here, and through SMTP in the other run.
+# Its public address checks what a proxy with HTTPS in front changes.
 # Runs the app against Microsoft's Azure storage emulator. The key is the emulator's published one.
 services:
   web:
@@ -6,6 +8,10 @@ services:
       Storage__Provider: Azure
       Storage__Azure__ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
       AllowPrivateStorage: "true"
+      PublicUrl: https://videos.example.com
+      BehindProxy: "true"
+      Brevo__Api: http://fakes
+      Brevo__ApiKey: brevo-fake
     depends_on: [azurite, ownbucket]
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:latest

@@ -1,4 +1,4 @@
-"""Stand-ins for Stripe, an ntfy server and an SMTP server, for the tests only. Addresses starting with /_ are for the test itself."""
+"""Stand-ins for Stripe, Brevo, an ntfy server and an SMTP server, for the tests only. Addresses starting with /_ are for the test itself."""
 import http.server, json, re, socketserver, threading, urllib.parse
 
 sessions, subscriptions, messages = {}, {}, []
@@ -29,6 +29,11 @@ class Web(http.server.BaseHTTPRequestHandler):
         body = self.body()
         if self.path == '/':
             messages.append(json.loads(body)); return self.answer({})
+        if self.path == '/v3/smtp/email':
+            if self.headers.get('api-key') != 'brevo-fake': return self.answer({'code': 'unauthorized', 'message': 'Key not found'}, 401)
+            m = json.loads(body); to = [t['email'] for t in m['to']]
+            if 'owner@example.com' in to: return self.answer({'code': 'invalid_parameter', 'message': 'Sender is not verified'}, 400)
+            messages.append({'mail': True, 'brevo': m, 'to': to, 'text': m['textContent']}); return self.answer({'messageId': '<1@fake>'}, 201)
         if self.headers.get('Authorization') != 'Bearer sk_test_fake': return self.answer({'error': 'key'}, 401)
         form = dict(urllib.parse.parse_qsl(body))
         if self.path == '/v1/checkout/sessions':

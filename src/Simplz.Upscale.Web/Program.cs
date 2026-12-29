@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -57,16 +58,21 @@ services.AddRazorPages(o =>
     o.Conventions.AllowAnonymousToPage("/Error");
     foreach (var page in (string[])["Login", "Register", "Reset", "Code"]) o.Conventions.AllowAnonymousToPage($"/Account/{page}");
 });
+services.AddAntiforgery(o => o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
+services.Configure<CookieTempDataProviderOptions>(o => o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 services.AddRouting(o => o.LowercaseUrls = true);
 services.AddScoped<Access>();
 services.AddScoped<Library>();
 services.AddScoped<Credits>();
 services.AddScoped<Payments>();
+services.AddHttpClient("brevo", c => c.Timeout = TimeSpan.FromSeconds(20));
 services.AddHttpClient("stripe", c => c.Timeout = TimeSpan.FromSeconds(20));
 services.AddSingleton<Stores>();
 services.AddSingleton<SetupCode>();
+services.AddSingleton<SiteAddress>();
 services.AddSingleton<Processor>();
 services.AddSingleton<WorkerState>();
+services.AddSingleton<Mailer>();
 services.AddSingleton<Notifier>();
 services.AddSingleton<Backup>();
 services.AddHostedService(s => s.GetRequiredService<Processor>());
@@ -103,6 +109,14 @@ if (app.Configuration.GetValue<bool>("BehindProxy"))
     forwarded.KnownProxies.Clear();
     app.UseForwardedHeaders(forwarded);
 }
+
+var address = app.Services.GetRequiredService<SiteAddress>();
+app.Use((http, next) =>
+{
+    if (!address.ShouldBeHttps(http.Request)) return next(http);
+    http.Response.Redirect(address.For(http.Request) + http.Request.PathBase + http.Request.Path + http.Request.QueryString, permanent: false, preserveMethod: true);
+    return Task.CompletedTask;
+});
 
 // Browsers apply form-action to where a form leads as well, so buying needs Stripe's page in it.
 var forms = string.IsNullOrEmpty(app.Configuration["Stripe:SecretKey"]) ? "'self'" : "'self' https://checkout.stripe.com";

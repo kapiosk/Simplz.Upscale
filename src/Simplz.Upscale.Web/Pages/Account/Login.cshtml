@@ -7,4 +7,5 @@
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
     <button>Sign in</button>
+    <p>Have an invite? <a href="/account/register">Create your account</a></p>
 </form>

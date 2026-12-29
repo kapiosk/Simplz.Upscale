@@ -5,7 +5,7 @@ using Simplz.Upscale.Web.Media;
 
 namespace Simplz.Upscale.Web.Pages.Account;
 
-public sealed class MinutesModel(AppDb db, Credits credits) : PageModel
+public sealed class MinutesModel(SiteAddress address, AppDb db, Credits credits) : PageModel
 {
     public Credits.Balance Balance { get; private set; } = null!;
     public Policy Policy { get; private set; } = null!;
@@ -26,7 +26,7 @@ public sealed class MinutesModel(AppDb db, Credits credits) : PageModel
 
         await db.Users.Where(u => u.Id == me && u.ReferralCode == null).ExecuteUpdateAsync(s => s.SetProperty(u => u.ReferralCode, Access.RandomToken()));
         var code = await db.Users.Where(u => u.Id == me).Select(u => u.ReferralCode).FirstAsync();
-        ReferralUrl = $"{Request.Scheme}://{Request.Host}/account/register?code={code}";
+        ReferralUrl = $"{address.For(Request)}/account/register?code={code}";
         Referred = await db.Users.CountAsync(u => u.ReferredById == me);
     }
 }

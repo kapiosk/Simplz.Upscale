@@ -1,7 +1,7 @@
 """End-to-end check of the web app. Usage: python tests/e2e.py <base url> <setup code> <worker token> <address of the fakes> [own]
 Needs tests/compose.fakes.yaml. "own" also tests an account's own bucket; it needs tests/compose.azure.yaml.
 Needs an empty app (it creates the first account) and ffmpeg on the PATH. Never run it against real data."""
-import base64, hashlib, hmac, html, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, http.client, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 # Windows tries localhost as IPv6 first and then waits two seconds for each request.
 BASE, FAKES = (a.rstrip('/').replace('//localhost', '//127.0.0.1') for a in (sys.argv[1], sys.argv[4]))
@@ -41,6 +41,7 @@ owner, friend, stranger = Browser(), Browser(), Browser()
 # Accounts
 check('library needs sign-in', '/account/login' in stranger.get('/')[2].url)
 check('uploads need sign-in', stranger.api('POST', '/api/uploads', {'fileName': 'a.mp4', 'size': 5})[0] == 401)
+check('sign-in page leads to sign-up', b'href="/account/register"' in stranger.get('/account/login')[1])
 r = stranger.form('/account/register', code='wrong', name='X', email='x@example.com', password=password)
 check('wrong setup code refused', b'setup code is not right' in r[1])
 r = owner.form('/account/register', code=SETUP, name='Owner', email='owner@example.com', password=password)
@@ -338,6 +339,7 @@ friend_id = re.search(r'friend@example\.com.*?/admin\?id=([0-9a-f-]{36})', text,
 own_page = lambda who: html.unescape(who.get('/account/minutes')[1].decode())
 check('members get the monthly minutes, the admin has no limit', '5 minutes left' in own_page(friend) and 'no limit' in own_page(owner), own_page(friend)[-1500:])
 code = re.search(r'register\?code=([\w-]+)', own_page(friend))[1]
+shown = re.search(r'(https?://[^/"\s]+)/account/register\?code=', own_page(friend))[1]
 newbie, late = Browser(), Browser()
 r = newbie.form('/account/register', code=code, name='Newbie', email='newbie@example.com', password=password)
 check('referral link creates an account', b'Your videos' in r[1])
@@ -480,6 +482,11 @@ else:
     check('private notification address is refused', 'not an ntfy address' in note(topic='http://fakes/my-topic') and 'could not be reached' in note(topic='https://fakes/my-topic', test='true'))
     text = note(topic='', email='true', test='true')
 check('test notification is sent', 'a test was sent' in text and any(m.get('mail') and 'newbie@example.com' in m['to'][0] for m in fake('/_messages')), text[-1500:])
+if OWN:
+    sent = [m['brevo'] for m in fake('/_messages') if 'brevo' in m]
+    check('email goes through Brevo with the chosen sender', sent and sent[0]['sender'] == {'name': 'Family videos', 'email': 'app@example.com'} and 'https://videos.example.com/' in sent[0]['textContent'], sent)
+    check('admin sees why an email failed', 'Sender is not verified' in html.unescape(owner.form('/account/notifications', topic='', email='true', test='true')[1].decode()))
+    owner.form('/account/notifications', topic='')
 newbie.get('/jobs')
 badge = lambda who: 'class="count"' in who.get('/')[1].decode()
 check('no news after looking at the jobs', not badge(newbie))
@@ -524,6 +531,17 @@ check('guessing codes locks the account for a while', b'Too many wrong tries' in
 check('turning it off needs the password', 'not right' in newbie.form('/account/twostep', 'Off', password='x')[1].decode())
 admin('OneStep', newbie_id); admin('Suspend', newbie_id + '&on=False')
 b, r = sign_in(); check('admin can turn it off for a member', b'Your videos' in r[1])
+def visit(**headers):  # as a proxy passes a visitor on; redirects are not followed
+    c = http.client.HTTPConnection(BASE.split('//')[1], timeout=30); c.request('GET', '/account/login?a=1', headers={k.replace('_', '-'): v for k, v in headers.items()})
+    r = c.getresponse(); r.read(); return r
+if OWN:
+    check('shared addresses use the public address', shown == 'https://videos.example.com', shown)
+    r = visit(Host='videos.example.com', X_Forwarded_Proto='http')
+    check('public address without HTTPS leads to HTTPS', r.status == 307 and r.getheader('Location') == 'https://videos.example.com/account/login?a=1', r.getheader('Location'))
+    r = visit(Host='videos.example.com', X_Forwarded_Proto='https')
+    check('public address with HTTPS opens, with secure cookies', r.status == 200 and 'secure' in (r.getheader('Set-Cookie') or '').lower(), r.getheader('Set-Cookie'))
+    check('home address still opens', visit().status == 200)
+else: check('shared addresses use the visited address', shown == BASE, shown)
 check('pages offer the source code', b'AGPL-3.0' in stranger.get('/account/login')[1])
 
 first = Browser()

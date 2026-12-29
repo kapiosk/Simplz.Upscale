@@ -8,7 +8,7 @@ using Simplz.Upscale.Web.Storage;
 
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed class VideoModel(AppDb db, Access access, Stores stores, Library library) : PageModel
+public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Stores stores, Library library) : PageModel
 {
     public Video Video { get; private set; } = null!;
     public bool IsOwner { get; private set; }
@@ -16,7 +16,7 @@ public sealed class VideoModel(AppDb db, Access access, Stores stores, Library l
 
     [TempData] public string? Message { get; set; }
 
-    public string UrlFor(ShareLink link) => $"{Request.Scheme}://{Request.Host}/s/{link.Token}";
+    public string UrlFor(ShareLink link) => $"{address.For(Request)}/s/{link.Token}";
 
     /// <summary>Loads the video for every request; anything that changes it needs its owner.</summary>
     public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)

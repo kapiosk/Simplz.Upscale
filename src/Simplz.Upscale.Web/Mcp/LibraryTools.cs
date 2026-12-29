@@ -10,7 +10,7 @@ namespace Simplz.Upscale.Web.Mcp;
 
 /// <summary>What Claude can do, always as the account that made the token. There is deliberately no tool that deletes a video.</summary>
 [McpServerToolType]
-public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, IHttpContextAccessor http)
+public sealed class LibraryTools(SiteAddress address, AppDb db, Library library, WorkerState worker, IHttpContextAccessor http)
 {
     public sealed record VideoInfo(Guid Id, string Title, string Status, string Length, string PictureSize, string FileSize, string Owner,
         Guid? RestoredFrom, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People);
@@ -23,7 +23,7 @@ public sealed class LibraryTools(AppDb db, Library library, WorkerState worker, 
 
     private HttpContext Http => http.HttpContext!;
     private string Me => Access.UserId(Http.User);
-    private string Url(string path) => $"{Http.Request.Scheme}://{Http.Request.Host}{path}";
+    private string Url(string path) => $"{address.For(Http.Request)}{path}";
 
     [McpServerTool(Name = "list_videos", ReadOnly = true, OpenWorld = false), Description("Lists the videos in the user's library, newest first, including those other accounts shared with them.")]
     public async Task<List<VideoInfo>> ListVideos([Description("Only videos with these words in their title, or for the user's own videos also in the date, albums or people")] string? search = null)

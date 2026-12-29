@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Mail;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Simplz.Upscale.Web.Data;
@@ -8,12 +6,12 @@ using Simplz.Upscale.Web.Storage;
 namespace Simplz.Upscale.Web;
 
 /// <summary>Tells people when a whole video is finished or failed: by email, or on their phone with the free ntfy app.</summary>
-public sealed class Notifier(IServiceScopeFactory scopes, IConfiguration config, ILogger<Notifier> log) : BackgroundService
+public sealed class Notifier(IServiceScopeFactory scopes, IConfiguration config, Mailer mailer, ILogger<Notifier> log) : BackgroundService
 {
     private readonly bool _allowPrivate = config.GetValue<bool>("AllowPrivateStorage");
     private readonly HttpClient _web = PublicHttp.Create(config.GetValue<bool>("AllowPrivateStorage"), TimeSpan.FromSeconds(20));
 
-    public bool CanEmail => !string.IsNullOrEmpty(config["Smtp:Host"]) && !string.IsNullOrEmpty(config["Smtp:From"]);
+    public bool CanEmail => mailer.CanSend;
 
     /// <summary>A topic is an address such as https://ntfy.sh/some-long-random-name.</summary>
     public bool IsTopic(string text) => text.Length <= 300 && Uri.TryCreate(text, UriKind.Absolute, out var url) && url.UserInfo == "" && url.Query == "" && url.Fragment == "" &&
@@ -67,21 +65,8 @@ public sealed class Notifier(IServiceScopeFactory scopes, IConfiguration config,
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { problems.Add("The ntfy server could not be reached."); }
         }
-        if (user.NotifyEmail && CanEmail)
-        {
-            try
-            {
-                using var smtp = new SmtpClient(config["Smtp:Host"], config.GetValue("Smtp:Port", 587)) { EnableSsl = config.GetValue("Smtp:Tls", true), Timeout = 20000 };
-                if (config["Smtp:User"] is { Length: > 0 } name) smtp.Credentials = new NetworkCredential(name, config["Smtp:Password"]);
-                using var mail = new MailMessage(config["Smtp:From"]!, user.Email!, title, $"{text}\n\n{link}\n");
-                await smtp.SendMailAsync(mail, ct);
-            }
-            catch (Exception e) when (e is SmtpException or FormatException)
-            {
-                log.LogWarning(e, "Email was not sent");
-                problems.Add("The email could not be sent.");
-            }
-        }
+        if (user.NotifyEmail && CanEmail && await mailer.SendAsync(user.Email!, title, $"{text}\n\n{link}\n", ct) is { } problem)
+            problems.Add(user.IsAdmin ? $"The email could not be sent. {problem}" : "The email could not be sent.");
         return problems.Count == 0 ? null : string.Join(" ", problems);
     }
 }

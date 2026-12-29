@@ -9,12 +9,12 @@ using Simplz.Upscale.Web.Media;
 
 namespace Simplz.Upscale.Web.Pages.Account;
 
-public sealed class ProfileModel(UserManager<AppUser> users, SignInManager<AppUser> signIn, AppDb db) : PageModel
+public sealed class ProfileModel(UserManager<AppUser> users, SignInManager<AppUser> signIn, AppDb db, SiteAddress address) : PageModel
 {
     public string? Message { get; private set; }
     public string? NewToken { get; private set; }
     public List<AccessToken> Tokens { get; private set; } = [];
-    public string Command => $"claude mcp add --scope user --transport http simplz-upscale {Request.Scheme}://{Request.Host}/mcp --header \"Authorization: Bearer {NewToken}\"";
+    public string Command => $"claude mcp add --scope user --transport http simplz-upscale {address.For(Request)}/mcp --header \"Authorization: Bearer {NewToken}\"";
 
     public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
     {

@@ -5,7 +5,7 @@ using Simplz.Upscale.Web.Media;
 
 namespace Simplz.Upscale.Web.Pages.Account;
 
-public sealed class NotificationsModel(AppDb db, Notifier notifier) : PageModel
+public sealed class NotificationsModel(SiteAddress address, AppDb db, Notifier notifier) : PageModel
 {
     public AppUser Account { get; private set; } = null!;
     public bool CanEmail => notifier.CanEmail;
@@ -24,7 +24,7 @@ public sealed class NotificationsModel(AppDb db, Notifier notifier) : PageModel
             Error = "That is not an ntfy address. It looks like https://ntfy.sh/your-topic";
             return Page();
         }
-        (Account.NotifyTopic, Account.NotifyEmail, Account.SiteUrl) = (topic, email && CanEmail, $"{Request.Scheme}://{Request.Host}");
+        (Account.NotifyTopic, Account.NotifyEmail, Account.SiteUrl) = (topic, email && CanEmail, address.For(Request));
         await db.SaveChangesAsync(ct);
         Message = "Saved.";
         if (test) Message = topic is null && !Account.NotifyEmail ? "Saved. Choose at least one way to be told before sending a test."

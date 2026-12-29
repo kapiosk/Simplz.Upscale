@@ -9,4 +9,5 @@
     <label>Password <input name="password" type="password" minlength="10" autocomplete="new-password" required><small>At least 10 characters</small></label>
     @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
     <button>Create account</button>
+    @if (!Model.IsFirst) { <p>Already have an account? <a href="/account/login">Sign in</a></p> }
 </form>
