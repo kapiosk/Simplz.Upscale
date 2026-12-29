@@ -54,6 +54,15 @@ public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Sto
         return RedirectToPage(new { Video.Id });
     }
 
+    /// <summary>Suggestions while typing whom to share with.</summary>
+    public async Task<IActionResult> OnGetPeopleAsync(string? q)
+    {
+        if (!IsOwner) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        var shared = Video.Grants.Select(g => g.UserId).ToHashSet();
+        return new JsonResult((await library.FindPeopleAsync(Video.OwnerId, q, 8)).Select(u => new { name = u.DisplayName, email = u.Email, shared = shared.Contains(u.Id) }));
+    }
+
     public async Task<IActionResult> OnPostGrantAsync(string email, bool download)
     {
         try { await library.ShareWithAsync(Video, email, download); }

@@ -18,8 +18,12 @@ class Browser:
         self.web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
     def go(self, method, url, body=None, headers=None):
         request = urllib.request.Request(url if url.startswith('http') else BASE + url, body, headers or {}, method=method)
-        try: r = self.web.open(request, timeout=120)
-        except urllib.error.HTTPError as e: r = e
+        for last in (False, True):
+            try: r = self.web.open(request, timeout=120); break
+            except urllib.error.HTTPError as e: r = e; break
+            except urllib.error.URLError as e:  # Docker on Windows now and then does not open a connection
+                if last or getattr(e.reason, 'winerror', 0) != 10060: raise
+                print('NOTE connection did not open, trying once more: ' + url[:80], flush=True)
         data = r.read()
         return r.status, data, r
     def get(self, url, **h): return self.go('GET', url, headers=h)
@@ -50,7 +54,7 @@ r = stranger.form('/account/register', code=SETUP, name='X', email='x@example.co
 check('setup code works once', b'invite does not work' in r[1])
 r = owner.form('/people', 'Invite', note='Friend')
 invite = re.search(r'register\?code=([\w-]+)', r[1].decode())[1]
-r = friend.form('/account/register?code=' + invite, code=invite, name='Friend', email='friend@example.com', password=password)
+r = friend.form('/account/register?code=' + invite, code=invite, name='Friend Μαΐρη Γιώργος', email='friend@example.com', password=password)
 check('invite works', b'Your videos' in r[1])
 r = stranger.form('/account/register', code=invite, name='X', email='x@example.com', password=password)
 check('invite works once', b'invite does not work' in r[1])
@@ -177,6 +181,9 @@ owner.form(page + '?share=' + share, 'Unlink')
 check('removed link stops at once', stranger.get(f'/media/{t}/key')[0] == 404 and stranger.get('/s/' + view)[0] == 404)
 
 # Sharing with an account
+def people(browser, q, where=None): r = browser.get(f'{where or page}?handler=People&q=' + urllib.parse.quote(q)); return [p['email'] for p in json.loads(r[1])] if r[0] == 200 else r[0]
+check('sharing suggests by name and by email', people(owner, 'fRi') == people(owner, 'friend@ex') == people(owner, 'ΜΑΙΡΗ γιωργοσ') == people(owner, '') == ['friend@example.com'] and people(owner, 'nobody') == [], people(owner, ''))
+check('strangers cannot look for people', people(friend, '') == 404 and '/account/login' in Browser().get(page + '?handler=People&q=')[2].url)
 owner.form(page, 'Grant', email='friend@example.com')
 _, text, _ = friend.get(page)
 ft = re.search(rb'/media/([^/"]+)/index.m3u8', text)
@@ -477,7 +484,10 @@ found = lambda who, **q: theirs in who.get('/?' + urllib.parse.urlencode(q))[1].
 check('search finds title, date, album and person', all(found(newbie, q=q) for q in ('newbie', '1987', 'χωρι', 'μαρία christmas')) and not found(newbie, q='1988') and not found(newbie, q='%'))
 check('albums and people filter', found(newbie, album='Christmas') and found(newbie, person='Μαρία') and not found(newbie, album='Christmas', person='Nobody'))
 check('every order works', all(found(newbie, sort=s) for s in ('oldest', 'newest', 'title')))
+known = people(newbie, '')
 newbie.form(page, 'Grant', email='friend@example.com')
+check('members find only people they know', 'owner@example.com' not in known and people(newbie, 'friend') == ['friend@example.com'] and people(newbie, 'owner') == [], known)
+check('someone the video is shared with cannot search', people(friend, '') == 404)
 text = html.unescape(friend.get(page)[1].decode()) + html.unescape(friend.get('/?q=newbie')[1].decode())
 check('albums and people stay private', theirs in text and 'Μαρία' not in text and 'Χωριό' not in text and '1987-12' not in text and not found(friend, q='Μαρία'))
 newbie_token = Mcp(token(newbie, 'Details', canChange='true'))

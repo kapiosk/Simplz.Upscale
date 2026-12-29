@@ -62,9 +62,13 @@ else
         </section>
         <section>
             <h2>Share with an account</h2>
-            <p class="hint">They see it in their own library.</p>
+            <p class="hint">They see it in their own library. Start typing to find people.</p>
             <form method="post" asp-page-handler="Grant" class="stack">
-                <label>Their email <input name="email" type="email" required></label>
+                <div class="suggest">
+                    <label>Their name or email <input name="email" type="email" required autocomplete="off" role="combobox" aria-autocomplete="list"
+                        aria-expanded="false" aria-controls="people" data-people="/video/@video.Id?handler=People&q="></label>
+                    <ul id="people" role="listbox" aria-label="People" hidden></ul>
+                </div>
                 <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
                 <button>Share</button>
             </form>
@@ -98,5 +102,6 @@ else
 }
 @section Scripts {
     <script src="/hls.light.min.js" asp-append-version="true" defer></script>
+    <script src="/people.js" asp-append-version="true" defer></script>
     <script src="/player.js" asp-append-version="true" defer></script>
 }

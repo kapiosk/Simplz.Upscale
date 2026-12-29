@@ -98,6 +98,22 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
         return link;
     }
 
+    /// <summary>Accounts whose name or email contains the text, whatever its accents and capitals. An admin finds everyone; others only
+    /// those they already know here, so that nobody can collect the addresses of strangers.</summary>
+    public async Task<List<AppUser>> FindPeopleAsync(string me, string? text, int most)
+    {
+        var admin = await db.Users.AnyAsync(u => u.Id == me && u.IsAdmin);
+        var people = await db.Users.AsNoTracking().Where(u => u.Id != me && (admin || u.ReferredById == me ||
+            db.Users.Any(m => m.Id == me && m.ReferredById == u.Id) ||
+            db.Grants.Any(g => (g.UserId == u.Id && g.Video!.OwnerId == me) || (g.UserId == me && g.Video!.OwnerId == u.Id)))).ToListAsync();
+        var wanted = Plain(text ?? "");
+        return [.. people.Where(u => !u.IsSuspended && (Plain(u.DisplayName).Contains(wanted) || Plain(u.Email!).Contains(wanted)))
+            .OrderByDescending(u => Plain(u.DisplayName).StartsWith(wanted, StringComparison.Ordinal)).ThenBy(u => Plain(u.DisplayName), StringComparer.Ordinal).Take(most)];
+    }
+
+    private static string Plain(string text) => string.Concat(text.Trim().Normalize(System.Text.NormalizationForm.FormD)
+        .Where(c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)).ToLowerInvariant().Replace('ς', 'σ');
+
     public async Task ShareWithAsync(Video video, string? email, bool download)
     {
         var user = await users.FindByEmailAsync(email ?? "") ?? throw new RuleException("Nobody here uses that email. Invite them first on the People page.");
