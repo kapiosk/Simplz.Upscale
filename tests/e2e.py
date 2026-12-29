@@ -155,6 +155,17 @@ down = link(label='Download', download='true')
 _, text, t2 = open_link(stranger, down)
 check('download link delivers the original', stranger.get(f'/media/{t2}/download')[1] == data)
 
+cloud = {'Cf-Ray': 'test'}  # Cloudflare adds this to every request it passes on
+files = ('index.m3u8', 'key', 'seg_00000.ts', 'download')
+through = [stranger.get(f'/media/{t2}/{f}', **cloud)[0] for f in files]
+text = stranger.get('/s/' + down, **cloud)[1].decode(); mine = owner.get(page, **cloud)[1].decode()
+if OWN:
+    check('no video is sent through Cloudflare', through == [403] * 4, through)
+    check('pages say so instead of showing a player', all('cannot be watched or downloaded' in x and '<video' not in x and '/download"' not in x for x in (text, mine)))
+    check('pictures still show there', stranger.get(re.search(r'/media/[^"]+poster.jpg', text)[0], **cloud)[0] == 200)
+    check('playing elsewhere is not affected', playable(stranger, t2))
+else: check('video goes through Cloudflare unless turned off', through[:2] == [200, 200] and through[3] == 200 and '<video' in text, through)
+
 locked = link(label='Locked', password='open sesame')
 check('password link hides the video', open_link(stranger, locked)[2] is None)
 check('wrong password refused', b'not right' in stranger.form('/s/' + locked, password='nope')[1])

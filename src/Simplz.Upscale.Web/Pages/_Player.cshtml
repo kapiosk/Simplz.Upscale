@@ -1,4 +1,11 @@
 @model PlayerModel
+@inject SiteAddress Address
+@if (!Address.CanSendVideo(Context.Request))
+{
+    <div class="player"><img src="/media/@Model.Ticket/poster.jpg" alt=""></div>
+    <p role="status">Videos cannot be watched or downloaded at this internet address for now.</p>
+    return;
+}
 <div class="player">
     <video controls playsinline preload="metadata" poster="/media/@Model.Ticket/poster.jpg" data-stream="/media/@Model.Ticket/index.m3u8"
            controlslist="@Model.HiddenControls" disablepictureinpicture="@(!Model.Download)" data-protected="@(Model.Download ? "false" : "true")"></video>

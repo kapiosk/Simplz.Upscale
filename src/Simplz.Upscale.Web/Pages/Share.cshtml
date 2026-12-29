@@ -1,5 +1,6 @@
 @page "/s/{token}"
 @model ShareModel
+@inject SiteAddress Address
 @{ ViewData["Public"] = true; ViewData["Title"] = Model.Player is null ? "Shared video" : Model.Link!.Video!.Title; }
 @if (Model.Link is null)
 {
@@ -20,7 +21,7 @@ else
     <h1>@Model.Link.Video!.Title</h1>
     <partial name="_Player" model="Model.Player" />
     <p class="facts">@Show.Length(Model.Link.Video.Duration) · Shared by @Model.Link.Video.Owner!.DisplayName
-        @if (Model.Player.Download) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+        @if (Model.Player.Download && Address.CanSendVideo(HttpContext.Request)) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
     </p>
 }
 @section Scripts {

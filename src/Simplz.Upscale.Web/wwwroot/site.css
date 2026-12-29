@@ -42,7 +42,7 @@ label.button { display: inline-block; }
 .state { color: #cfd8d3; }
 .empty, .notice { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .player { position: relative; background: #000; border-radius: 10px; overflow: hidden; }
-.player video { display: block; width: 100%; max-height: 74vh; }
+.player video, .player img { display: block; width: 100%; max-height: 74vh; object-fit: contain; }
 .player-error { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #fff; background: rgb(0 0 0 / .8); }
 .watermark { position: absolute; pointer-events: none; color: rgb(255 255 255 / .5); text-shadow: 0 0 3px rgb(0 0 0 / .6); font-weight: 600; font-size: clamp(.8rem, 2vw, 1.15rem); transition: top 2s, left 2s; }
 .columns { display: grid; gap: 0 48px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }

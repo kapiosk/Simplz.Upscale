@@ -113,6 +113,9 @@ Claude on the web and phone need OAuth sign-in, which the app does not have yet.
   `BEHIND_PROXY=true`. Links you share, invites and notifications then use that address, also when you make them at home,
   and visitors who come without HTTPS are sent to it. The app trusts the visitor address that the proxy sends, so whoever
   can reach it around the proxy can get past the limit on sign-in tries per address (accounts still lock after eight).
+- **Cloudflare:** check its terms before sending much video through it. `VIDEO_OVER_CLOUDFLARE=false` stops playing and
+  downloading for visitors who come that way, including through share links. Everything else keeps working, and videos
+  still play at addresses that do not pass through Cloudflare.
 
 ## Backups
 

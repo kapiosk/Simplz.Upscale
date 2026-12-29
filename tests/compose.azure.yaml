@@ -10,6 +10,7 @@ services:
       AllowPrivateStorage: "true"
       PublicUrl: https://videos.example.com
       BehindProxy: "true"
+      VideoOverCloudflare: "false"
       Brevo__Api: http://fakes
       Brevo__ApiKey: brevo-fake
     depends_on: [azurite, ownbucket]

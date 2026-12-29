@@ -16,7 +16,7 @@ public static partial class Playback
         app.MapGet("/media/{ticket}/{file}", Stream);
     }
 
-    private static async Task<IResult> Stream(string ticket, string file, HttpContext http, Access access, Stores stores, CancellationToken ct)
+    private static async Task<IResult> Stream(string ticket, string file, HttpContext http, Access access, Stores stores, SiteAddress address, CancellationToken ct)
     {
         var type = file switch
         {
@@ -27,6 +27,7 @@ public static partial class Playback
             _ => null
         };
         if (type is null) return Results.NotFound();
+        if (file != "poster.jpg" && !address.CanSendVideo(http.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (await access.OpenAsync(http, ticket, download: false) is not { Status: VideoStatus.Ready } video) return Results.NotFound();
 
         http.Response.Headers.CacheControl = "no-store";
@@ -35,8 +36,13 @@ public static partial class Playback
     }
 
     /// <summary>Sends the original file. Supports ranges so a large download can be resumed.</summary>
-    private static async Task Download(string ticket, HttpContext http, Access access, Stores stores, CancellationToken ct)
+    private static async Task Download(string ticket, HttpContext http, Access access, Stores stores, SiteAddress address, CancellationToken ct)
     {
+        if (!address.CanSendVideo(http.Request))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
         var video = await access.OpenAsync(http, ticket, download: true);
         if (video is null or { Status: VideoStatus.Uploading })
         {
