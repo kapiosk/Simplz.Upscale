@@ -1,9 +1,9 @@
 @model PlayerModel
 @inject SiteAddress Address
-@if (!Address.CanSendVideo(Context.Request))
+@if (!Address.CanStream(Context.Request))
 {
     <div class="player"><img src="/media/@Model.Ticket/poster.jpg" alt=""></div>
-    <p role="status">Videos cannot be watched or downloaded at this internet address for now.</p>
+    <p role="status">Videos cannot be played at this internet address for now.@(Model.Download ? " You can download this one and watch it on your device." : "")</p>
     return;
 }
 <div class="player">

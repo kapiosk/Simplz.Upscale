@@ -16,8 +16,8 @@ public sealed class SiteAddress
 
     public string For(HttpRequest request) => _public?.GetLeftPart(UriPartial.Authority) ?? $"{request.Scheme}://{request.Host}";
 
-    /// <summary>False when video may not be sent through Cloudflare and this visitor comes that way. Cloudflare adds Cf-Ray itself, so visitors cannot leave it out.</summary>
-    public bool CanSendVideo(HttpRequest request) => _overCloudflare || !request.Headers.ContainsKey("Cf-Ray");
+    /// <summary>False when videos may not be played through Cloudflare (downloads still may) and this visitor comes that way. Cloudflare adds Cf-Ray itself, so visitors cannot leave it out.</summary>
+    public bool CanStream(HttpRequest request) => _overCloudflare || !request.Headers.ContainsKey("Cf-Ray");
 
     /// <summary>True for a visitor who came to the public address without its encryption.</summary>
     public bool ShouldBeHttps(HttpRequest request) =>

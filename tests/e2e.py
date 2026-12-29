@@ -164,8 +164,9 @@ files = ('index.m3u8', 'key', 'seg_00000.ts', 'download')
 through = [stranger.get(f'/media/{t2}/{f}', **cloud)[0] for f in files]
 text = stranger.get('/s/' + down, **cloud)[1].decode(); mine = owner.get(page, **cloud)[1].decode()
 if OWN:
-    check('no video is sent through Cloudflare', through == [403] * 4, through)
-    check('pages say so instead of showing a player', all('cannot be watched or downloaded' in x and '<video' not in x and '/download"' not in x for x in (text, mine)))
+    check('nothing plays through Cloudflare, but downloads work', through == [403] * 3 + [200] and stranger.get(f'/media/{t2}/download', **cloud)[1] == data, through)
+    check('view-only download is refused there too', stranger.get(f'/media/{t}/download', **cloud)[0] == 404)
+    check('pages say so instead of showing a player', all('cannot be played' in x and 'You can download' in x and '<video' not in x and '/download"' in x for x in (text, mine)))
     check('pictures still show there', stranger.get(re.search(r'/media/[^"]+poster.jpg', text)[0], **cloud)[0] == 200)
     check('playing elsewhere is not affected', playable(stranger, t2))
 else: check('video goes through Cloudflare unless turned off', through[:2] == [200, 200] and through[3] == 200 and '<video' in text, through)

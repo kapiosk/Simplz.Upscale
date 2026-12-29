@@ -1,6 +1,5 @@
 @page "/video/{id:guid}"
 @model VideoModel
-@inject SiteAddress Address
 @{ var video = Model.Video; ViewData["Title"] = video.Title; }
 <h1>@video.Title</h1>
 @if (video.Status == VideoStatus.Ready)
@@ -8,7 +7,7 @@
     <partial name="_Player" model="Model.Player" />
     <p class="facts">@Show.Length(video.Duration) · @video.Width × @video.Height · @Show.Size(video.Size)
         @if (!Model.Player.Download) { <span>View only</span> }
-        else if (Address.CanSendVideo(HttpContext.Request)) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+        else { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
     </p>
 }
 else
