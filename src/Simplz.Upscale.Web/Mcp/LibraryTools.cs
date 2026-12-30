@@ -14,12 +14,13 @@ namespace Simplz.Upscale.Web.Mcp;
 public sealed class LibraryTools(SiteAddress address, AppDb db, Library library, WorkerState worker, Pictures pictures, IHttpContextAccessor http)
 {
     public sealed record VideoInfo(Guid Id, string Title, string Status, string Length, string PictureSize, string FileSize, string Owner,
-        Guid? RestoredFrom, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People, bool? Described);
+        Guid? RestoredFrom, bool Is360, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People, bool? Described);
     public sealed record LinkInfo(Guid LinkId, string For, string Url, DateTimeOffset? Expires, bool Expired, bool ViewOnly, bool HasPassword, bool NameOverVideo, int TimesOpened);
     public sealed record AccountShare(string Email, string Name, bool ViewOnly);
     public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
     public sealed record VideoDetails(VideoInfo Video, List<LinkInfo> Links, List<AccountShare> Accounts, List<JobInfo> RecentJobs);
-    public sealed record JobList(string Worker, List<JobInfo> Jobs);
+    public sealed record StepInfo(Guid VideoId, string Title, string Step, string Status, int Percent, string? Stage, string? Error, DateTimeOffset Started);
+    public sealed record JobList(string Worker, List<JobInfo> Jobs, List<StepInfo> VideoSteps);
     public sealed record NewLink(LinkInfo Link, string? Password);
 
     private HttpContext Http => http.HttpContext!;
@@ -37,7 +38,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         {
             var pattern = Library.Like(search);
             var found = Library.Search(db.Videos.Where(v => v.OwnerId == me), search).Select(v => v.Id);
-            query = query.Where(v => v.OwnerId == me ? found.Contains(v.Id) : EF.Functions.ILike(v.Title, pattern));
+            query = query.Where(v => v.OwnerId == me ? found.Contains(v.Id) : EF.Functions.ILike(v.Title, pattern, "\\"));
         }
         if (onlyUndescribed) query = query.Where(v => v.OwnerId == me && v.LookedAt == null && v.Status == VideoStatus.Ready);
         return [.. (await query.OrderByDescending(v => v.Created).Take(200).ToListAsync()).Select(Describe)];
@@ -96,13 +97,16 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         return Describe(await MineAsync(videoId));
     }
 
-    [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected.")]
+    [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected. Steps for 360 video and passing cars, which do not need that PC, are listed apart.")]
     public async Task<JobList> ListJobs([Description("Leave out finished, failed and cancelled jobs")] bool onlyUnfinished = false)
     {
         var me = Me;
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.Video!.OwnerId == me && (!onlyUnfinished || j.Status == RestoreStatus.Queued || j.Status == RestoreStatus.Running))
             .OrderByDescending(j => j.Created).Take(50).ToListAsync();
-        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)]);
+        var steps = await db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me && (!onlyUnfinished || e.Status == RestoreStatus.Queued || e.Status == RestoreStatus.Running))
+            .OrderByDescending(e => e.Created).Take(30).ToListAsync();
+        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
+            [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, e.Error, e.Created))]);
     }
 
     [McpServerTool(Name = "start_restoration", Destructive = false, Idempotent = false, OpenWorld = false), Description(
@@ -183,9 +187,11 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
 
     public enum Preset { tape, film, sharpen }
 
-    private void RequireChange()
+    private void RequireChange() => RequireChange(Http);
+
+    internal static void RequireChange(HttpContext http)
     {
-        if (!Http.User.HasClaim(TokenAuth.CanChange, "true"))
+        if (!http.User.HasClaim(TokenAuth.CanChange, "true"))
             throw new McpException("This access token is read-only. The user can create one that allows changes on the Account page.");
     }
 
@@ -196,14 +202,14 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
             .FirstOrDefaultAsync(v => v.Id == id && v.OwnerId == me) ?? throw new McpException("No video of yours has that id.");
     }
 
-    private static async Task<T> Try<T>(Func<Task<T>> action)
+    internal static async Task<T> Try<T>(Func<Task<T>> action)
     {
         try { return await action(); }
         catch (Library.RuleException e) { throw new McpException(e.Message); }
     }
 
     private VideoInfo Describe(Video v) => new(v.Id, v.Title, v.Status.ToString(), Pages.Show.Length(v.Duration), $"{v.Width} x {v.Height}", Pages.Show.Size(v.Size),
-        v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null,
+        v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null, v.Is360,
         v.OwnerId == Me ? v.Links.Count(l => l.IsActive(DateTimeOffset.UtcNow)) + v.Grants.Count : 0, Url($"/video/{v.Id}"),
         v.OwnerId == Me ? v.Taken : null, Names(v, TagKind.Album), Names(v, TagKind.Person), v.OwnerId == Me ? v.LookedAt is not null : null);
 

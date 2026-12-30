@@ -55,6 +55,31 @@ public sealed class Credits(AppDb db)
             await mine.Where(c => c.Created >= month).SumAsync(c => c.FromAllowance, ct), await mine.SumAsync(c => c.Extra, ct));
     }
 
+    /// <summary>Records the time an edit took. An edit that failed costs nothing.</summary>
+    public async Task ChargeAsync(EditJob job, string owner, CancellationToken ct = default)
+    {
+        await using var change = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7202)", ct);
+        if (await db.Credits.AnyAsync(c => c.JobId == job.Id, ct)) return;
+        await RecordAsync(job.Id, owner, job.Seconds, job.Status == RestoreStatus.Failed, "Editing a video", ct);
+        await db.SaveChangesAsync(ct);
+        await change.CommitAsync(ct);
+    }
+
+    private async Task RecordAsync(Guid jobId, string owner, double seconds, bool free, string note, CancellationToken ct)
+    {
+        var minutes = Math.Ceiling((decimal)seconds / 6) / 10;
+        if (minutes <= 0) return;
+        var entry = new CreditEntry { Id = Guid.NewGuid(), UserId = owner, JobId = jobId, Minutes = minutes, Note = note, Created = DateTimeOffset.UtcNow };
+        if ((await PolicyAsync(ct)).CreditsEnabled && !free)
+        {
+            var balance = await BalanceAsync(owner, ct);
+            entry.FromAllowance = balance.Limit is { } limit ? Math.Min(minutes, Math.Max(0, limit - balance.UsedThisMonth)) : minutes;
+            entry.Extra = entry.FromAllowance - minutes;
+        }
+        db.Credits.Add(entry);
+    }
+
     /// <summary>Records the time a job took, once. Jobs that failed are recorded but cost nothing.</summary>
     public async Task SettleAsync(Guid jobId, CancellationToken ct = default)
     {
@@ -64,19 +89,7 @@ public sealed class Credits(AppDb db)
         if (job is null || await db.Credits.AnyAsync(c => c.JobId == jobId, ct)) return;
 
         var owner = job.Video!.OwnerId;
-        var minutes = Math.Ceiling((decimal)job.Seconds / 6) / 10;
-        if (minutes > 0)
-        {
-            var entry = new CreditEntry { Id = Guid.NewGuid(), UserId = owner, JobId = jobId, Minutes = minutes, Created = DateTimeOffset.UtcNow };
-            var policy = await PolicyAsync(ct);
-            if (policy.CreditsEnabled && job.Status != RestoreStatus.Failed)
-            {
-                var balance = await BalanceAsync(owner, ct);
-                entry.FromAllowance = balance.Limit is { } limit ? Math.Min(minutes, Math.Max(0, limit - balance.UsedThisMonth)) : minutes;
-                entry.Extra = entry.FromAllowance - minutes;
-            }
-            db.Credits.Add(entry);
-        }
+        await RecordAsync(jobId, owner, job.Seconds, job.Status == RestoreStatus.Failed, "", ct);
         if (job is { Status: RestoreStatus.Done, PreviewAt: null }) await RewardAsync(owner, ct);
         await db.SaveChangesAsync(ct);
         await change.CommitAsync(ct);

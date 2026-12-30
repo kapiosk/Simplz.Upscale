@@ -1,6 +1,7 @@
 # Web app
 
 The [quick start](../README.md#quick-start) gets it running. All settings are in `.env`; `.env.example` explains each one.
+360 cameras and shots of passing cars have [their own page](passing-cars.md).
 After a change, run `docker compose up -d`.
 
 ## Accounts
@@ -106,7 +107,7 @@ cannot stop screen recording, or a skilled person who captures the stream while 
 
 The app is an MCP server at `/mcp`. Create an access token on the Account page; it shows the command that connects
 Claude Code. A token acts as the account that made it, and is read-only unless "Allow changes" is ticked. Claude can then
-list videos, look at pictures from them and describe them, start previews and restorations, follow or cancel jobs, and manage links and account shares. It cannot
+list videos, look at pictures from them and describe them, start previews and restorations, follow or cancel jobs, join 360 recordings, make [shots of passing cars](passing-cars.md), and manage links and account shares. It cannot
 delete videos.
 
 Claude on the web and phone need OAuth sign-in, which the app does not have yet.

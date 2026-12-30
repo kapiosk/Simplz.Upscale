@@ -14,6 +14,8 @@ you share them without handing out the files.
 - **Keeps a library.** Accounts by invitation, uploads that survive a dropped connection, playback on phone and computer.
 - **Shares safely.** Links that are view-only, expire, and can have a password and the viewer's name over the picture.
 - **Shows its work.** A [Jobs page](docs/images/jobs.jpg) with live progress and the time left.
+- **Handles 360 video and car events.** Joins Insta360 files, finds each [passing car](docs/passing-cars.md), makes a shot
+  that follows it, and blurs number plates.
 - **Keeps you in charge.** An [admin page](docs/images/admin.jpg) with processing minutes, storage limits per account, referral
   links, and extra minutes or storage for sale through Stripe.
 - **Finds things again.** Albums, people, dates and search, which only the owner sees.
@@ -52,6 +54,7 @@ Only this computer can open the app at first. [Going online](docs/web-app.md#goi
 ## Documentation
 
 - [Web app](docs/web-app.md): settings, limits, selling, storage, sharing, Claude, backups, going online
+- [360 video and passing cars](docs/passing-cars.md): joining Insta360 files, shots of each car, blurring plates
 - [Restoration worker](docs/worker.md): requirements and setup
 - [Command-line tool](docs/command-line.md): restoring without the web app, and every setting
 
@@ -62,12 +65,15 @@ The web app is ASP.NET Core on .NET 11 with PostgreSQL. The restoration tool is 
 ```
 dotnet build Simplz.Upscale.csproj
 dotnet build src/Simplz.Upscale.Web
+bash tests/run.sh
+dotnet run --project tests/Cars
 python tests/e2e.py <url> <setup code> <worker token> <address of the fakes>
 python tests/backup.py <env file>
 ```
 
-The first test goes from sign-up to deletion. It needs FFmpeg and an **empty, throwaway** copy of the app started with
-`tests/compose.fakes.yaml`, which plays the part of Stripe, ntfy and an email server. The second destroys a copy of its
+`tests/run.sh` runs the three tests below it on throwaway copies. The first checks finding cars and blurring plates on
+generated clips. The second goes from sign-up to deletion. It needs FFmpeg and an **empty, throwaway** copy of the app started with
+`tests/compose.fakes.yaml`, which plays the part of Stripe, ntfy and an email server. The third destroys a copy of its
 own and restores it from its backup. Every push builds both programs and runs all of this on S3 storage and the Azure
 storage emulator.
 
@@ -75,7 +81,9 @@ storage emulator.
 
 [Video2X](https://github.com/k4yt3x/video2x) (AGPL-3.0, downloaded separately and run as its own program),
 [FFmpeg](https://ffmpeg.org), [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0, included) and
-[SeaweedFS](https://github.com/seaweedfs/seaweedfs) (Apache-2.0).
+[SeaweedFS](https://github.com/seaweedfs/seaweedfs) (Apache-2.0). Number plates are found with a model from
+[open-image-models](https://github.com/ankandrew/open-image-models) and
+[ONNX Runtime](https://github.com/microsoft/onnxruntime) (both MIT).
 
 ## Licence
 

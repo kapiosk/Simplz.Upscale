@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Simplz.Upscale.Web;
+using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Mcp;
 using Simplz.Upscale.Web.Media;
@@ -48,8 +49,9 @@ services.AddHttpContextAccessor();
 services.AddMcpServer(o =>
 {
     o.ServerInfo = new() { Name = "simplz-upscale", Title = "Simplz.Upscale", Version = "1.0" };
-    o.ServerInstructions = "The user's private home-video library. Videos often show family and children: create public links only when the user asks, and prefer short, view-only ones.";
-}).WithHttpTransport(o => o.Stateless = true).WithTools<LibraryTools>();
+    o.ServerInstructions = "The user's private home-video library. Videos often show family and children: create public links only when the user asks, and prefer short, view-only ones. " +
+        "To make shots of cars that drive past, start with get_passing_cars; it says what to do next. Never share a shot in which a number plate can be read.";
+}).WithHttpTransport(o => o.Stateless = true).WithTools<LibraryTools>().WithTools<CarTools>();
 
 services.AddRazorPages(o =>
 {
@@ -72,11 +74,13 @@ services.AddSingleton<SetupCode>();
 services.AddSingleton<SiteAddress>();
 services.AddSingleton<Processor>();
 services.AddSingleton<Pictures>();
+services.AddSingleton<Editor>();
 services.AddSingleton<WorkerState>();
 services.AddSingleton<Mailer>();
 services.AddSingleton<Notifier>();
 services.AddSingleton<Backup>();
 services.AddHostedService(s => s.GetRequiredService<Processor>());
+services.AddHostedService(s => s.GetRequiredService<Editor>());
 services.AddHostedService(s => s.GetRequiredService<Notifier>());
 services.AddHostedService(s => s.GetRequiredService<Backup>());
 services.AddHostedService<PaymentWatcher>();
@@ -140,6 +144,7 @@ app.UseAuthorization();
 app.MapRazorPages();
 app.MapUploads();
 app.MapPlayback();
+app.MapCars();
 app.MapWorker();
 app.MapMcp("/mcp").RequireAuthorization(TokenAuth.SchemeName);
 app.MapGet("/health", () => "ok");

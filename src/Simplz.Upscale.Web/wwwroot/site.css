@@ -97,3 +97,14 @@ pre { font-size: 1rem; line-height: 1.7; margin: 8px 0 0; }
 button:disabled { opacity: .5; cursor: default; }
 .picking { gap: 16px 14px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .finish { position: sticky; z-index: 2; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.road { position: relative; touch-action: none; cursor: crosshair; user-select: none; border-radius: 10px; overflow: hidden; }
+.road img { display: block; width: 100%; }
+.road span { position: absolute; border: 3px solid #fff; box-shadow: 0 0 0 1px #000, 0 0 0 9999px rgb(0 0 0 / .45); pointer-events: none; }
+.shots .thumb { aspect-ratio: 550 / 240; }
+.shots li:has(.pick input:not(:checked)) .thumb { opacity: .4; }
+.review { display: grid; gap: 14px; margin-top: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; }
+.review video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
+.plates { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.plates img { display: block; width: 100%; aspect-ratio: 5 / 3; object-fit: cover; border-radius: 8px; }
+.plates .pick:has(:checked) img { outline: 3px solid var(--main); outline-offset: 1px; }
+input[type=radio] { accent-color: var(--main); }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Restore;
 
 namespace Simplz.Upscale.Web.Data;
@@ -13,6 +14,8 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : IdentityUserContext
     public DbSet<ShareLink> Links => Set<ShareLink>();
     public DbSet<VideoGrant> Grants => Set<VideoGrant>();
     public DbSet<RestoreJob> Jobs => Set<RestoreJob>();
+    public DbSet<EditJob> Edits => Set<EditJob>();
+    public DbSet<CarProject> Cars => Set<CarProject>();
     public DbSet<AccessToken> Tokens => Set<AccessToken>();
     public DbSet<AccountStorage> Storages => Set<AccountStorage>();
     public DbSet<Policy> Policies => Set<Policy>();
@@ -78,6 +81,21 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : IdentityUserContext
                 s => JsonSerializer.Serialize(s, JsonSerializerOptions.Web),
                 s => JsonSerializer.Deserialize<RestoreSettings>(s, JsonSerializerOptions.Web)!);
             e.HasIndex(j => j.Status);
+        });
+        model.Entity<EditJob>(e =>
+        {
+            e.PrimitiveCollection(j => j.Also).HasDefaultValueSql("'{}'");
+            e.HasOne(j => j.Video).WithMany().HasForeignKey(j => j.VideoId);
+            e.Property(j => j.Kind).HasConversion<string>();
+            e.Property(j => j.Status).HasConversion<string>();
+            e.HasIndex(j => j.Status);
+            // At most one open edit for each video, also when a button is pressed twice.
+            e.HasIndex(j => j.VideoId).IsUnique().HasFilter("\"Status\" IN ('Queued', 'Running')").HasDatabaseName("IX_Edits_OneOpen");
+        });
+        model.Entity<CarProject>(e =>
+        {
+            e.HasKey(p => p.VideoId);
+            e.HasOne<Video>().WithOne().HasForeignKey<CarProject>(p => p.VideoId);
         });
         model.Entity<AccessToken>().HasIndex(t => t.Hash).IsUnique();
         model.Entity<AccountStorage>().HasIndex(s => s.UserId).IsUnique().HasFilter("\"IsCurrent\"");

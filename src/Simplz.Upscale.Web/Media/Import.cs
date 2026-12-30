@@ -50,14 +50,21 @@ public static class Import
             Id = Guid.NewGuid(), OwnerId = owner, FileName = name, Title = title, Size = size,
             StorageId = await Stores.CurrentAsync(db, owner), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
         };
+        await Library.ReadTitleAsync(db, video);
+        await StoreAsync(db, stores, video, file);
+        Console.WriteLine($"ADDED {name} ({size:N0} bytes)");
+    }
+
+    /// <summary>Adds a new video to the library with a file from this disk. The processor then prepares it.</summary>
+    public static async Task StoreAsync(AppDb db, Stores stores, Video video, string file)
+    {
         var store = await stores.OfAsync(video);
         video.UploadHandle = await store.BeginUploadAsync(video.OriginalPath, default);
-        await Library.ReadTitleAsync(db, video);
         db.Videos.Add(video);
         await db.SaveChangesAsync();
         try
         {
-            var parts = await SendAsync(store, video.OriginalPath, video.UploadHandle, file, size);
+            var parts = await SendAsync(store, video.OriginalPath, video.UploadHandle, file, video.Size);
             await store.CompleteUploadAsync(video.OriginalPath, video.UploadHandle, parts, default);
         }
         catch
@@ -69,7 +76,6 @@ public static class Import
         }
         video.Status = VideoStatus.Queued;
         await db.SaveChangesAsync();
-        Console.WriteLine($"ADDED {name} ({size:N0} bytes)");
     }
 
     /// <summary>Sends a file in pieces and returns their tags.</summary>

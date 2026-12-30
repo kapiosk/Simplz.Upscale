@@ -2,16 +2,19 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 using Simplz.Upscale.Web.Storage;
 
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Stores stores, Library library) : PageModel
+public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Stores stores, Library library, Editor editor, Credits credits) : PageModel
 {
     public Video Video { get; private set; } = null!;
     public bool IsOwner { get; private set; }
+    public EditJob? Edit { get; private set; }
+    public Video? OtherLens { get; private set; }
     public PlayerModel Player { get; private set; } = null!;
 
     [TempData] public string? Message { get; set; }
@@ -35,10 +38,32 @@ public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Sto
         await next();
     }
 
-    public void OnGet()
+    public async Task OnGetAsync()
     {
+        if (IsOwner) (Edit, OtherLens) = (await Editor.OpenJobAsync(db, Video.Id), await Editor.OtherLensAsync(db, Video));
         var download = IsOwner || Video.Grants.Any(g => g.UserId == Access.UserId(User) && g.AllowDownload);
         Player = new PlayerModel(access.UserTicket(HttpContext, Video.Id), download, download ? null : User.Identity!.Name);
+    }
+
+    public async Task<IActionResult> OnPostJoinAsync(int angle)
+    {
+        if (await Editor.OtherLensAsync(db, Video) is not { } other || angle is < 150 or > 220) return BadRequest();
+        return await StartAsync(new EditJob { Kind = EditKind.Join360, OtherId = other.Id, LensAngle = angle });
+    }
+
+    public Task<IActionResult> OnPostMarkAsync() => StartAsync(new EditJob { Kind = EditKind.Mark360 });
+
+    public async Task<IActionResult> OnPostStopEditAsync()
+    {
+        await Editor.CancelAsync(db, Video.Id);
+        return RedirectToPage(new { Video.Id });
+    }
+
+    private async Task<IActionResult> StartAsync(EditJob job)
+    {
+        try { await editor.AddAsync(db, credits, Video, job); }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return RedirectToPage(new { Video.Id });
     }
 
     public async Task<IActionResult> OnPostLinkAsync(string label, int days, string? password, bool watermark, bool download)

@@ -17,6 +17,7 @@ services:
       AllowPrivateStorage: ${ALLOW_PRIVATE_STORAGE:-false}
       FormPostsPerMinute: ${FORM_POSTS_PER_MINUTE:-10}
       MaxUploadGB: ${MAX_UPLOAD_GB:-20}
+      EditThreads: ${EDIT_THREADS:-}
       Storage__Provider: ${STORAGE_PROVIDER:-S3}
       Storage__Bucket: ${STORAGE_BUCKET:-videos}
       Storage__S3__Endpoint: ${STORAGE_S3_ENDPOINT-http://bucket:8333}

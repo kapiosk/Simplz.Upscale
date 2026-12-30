@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 using Simplz.Upscale.Web.Restore;
@@ -8,7 +9,7 @@ using Simplz.Upscale.Web.Restore;
 namespace Simplz.Upscale.Web.Pages;
 
 /// <summary>What the list of jobs shows, for one video or for the whole library.</summary>
-public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance);
+public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance, List<EditJob>? Edits = null);
 
 public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Credits credits) : PageModel
 {
@@ -28,6 +29,13 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
         return RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostStopEditAsync(Guid video)
+    {
+        var me = Access.UserId(User);
+        if (await db.Videos.AnyAsync(v => v.Id == video && v.OwnerId == me)) await Editor.CancelAsync(db, video);
+        return RedirectToPage();
+    }
+
     /// <summary>Running first, then waiting in the order they will run, then the most recent finished ones.</summary>
     private async Task LoadAsync()
     {
@@ -38,6 +46,11 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
         var ended = await mine.Where(j => j.Status != RestoreStatus.Running && j.Status != RestoreStatus.Queued)
             .OrderByDescending(j => j.Created).Take(30).ToListAsync();
         await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.JobsSeen, DateTimeOffset.UtcNow));
-        View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me));
+        // 360 video and passing cars: what is going on now, and what ended in the last day.
+        var recent = DateTimeOffset.UtcNow.AddDays(-1);
+        var edits = await db.Edits.AsNoTracking().Include(e => e.Video)
+            .Where(e => e.Video!.OwnerId == me && (e.Status == RestoreStatus.Running || e.Status == RestoreStatus.Queued || e.Created > recent))
+            .OrderBy(e => e.Status == RestoreStatus.Running ? 0 : e.Status == RestoreStatus.Queued ? 1 : 2).ThenByDescending(e => e.Created).Take(30).ToListAsync();
+        View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me), edits);
     }
 }

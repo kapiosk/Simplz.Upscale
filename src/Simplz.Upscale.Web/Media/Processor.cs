@@ -11,7 +11,7 @@ namespace Simplz.Upscale.Web.Media;
 public sealed class Processor(IServiceScopeFactory scopes, Stores stores, IConfiguration config, ILogger<Processor> log) : BackgroundService
 {
     // Uploads are untrusted: these limits stop a crafted "video" from making FFmpeg read other files or addresses.
-    private static readonly string[] SafeInput =
+    internal static readonly string[] SafeInput =
         ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts,mpeg,mpegvideo,flv,asf,ogg,dv,mxf"];
 
     private readonly SemaphoreSlim _signal = new(0);
@@ -120,7 +120,7 @@ public sealed class Processor(IServiceScopeFactory scopes, Stores stores, IConfi
         try
         {
             text = await RunAsync("ffprobe", ["-v", "error", .. SafeInput, "-select_streams", "V:0", "-show_entries",
-                "stream=codec_name,pix_fmt,width,height,sample_aspect_ratio:stream_side_data=rotation:format=duration,bit_rate", "-of", "json", source], ct);
+                "stream=codec_name,pix_fmt,width,height,sample_aspect_ratio:stream_side_data=rotation,projection:format=duration,bit_rate", "-of", "json", source], ct);
         }
         catch (InvalidOperationException e)
         {
@@ -138,6 +138,7 @@ public sealed class Processor(IServiceScopeFactory scopes, Stores stores, IConfi
         video.Duration = Number("duration");
         video.Width = stream.GetProperty("width").GetInt32();
         video.Height = stream.GetProperty("height").GetInt32();
+        video.Is360 = stream.TryGetProperty("side_data_list", out var data) && data.EnumerateArray().Any(s => s.TryGetProperty("projection", out var p) && p.GetString() == "equirectangular");
         var rotated = stream.TryGetProperty("side_data_list", out var side) && side.EnumerateArray().Any(s => s.TryGetProperty("rotation", out _));
         return Text("codec_name") == "h264" && Text("pix_fmt") == "yuv420p" && !rotated && Number("bit_rate") is > 0 and < 12_000_000;
     }

@@ -28,6 +28,18 @@ jobs:
           name: simplz-upscale-worker
           path: publish
 
+  cars:
+    name: Passing cars
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: dotnet run --project tests/Cars -c Release
+
   web:
     name: Web app (${{ matrix.storage }})
     runs-on: ubuntu-latest
@@ -81,7 +93,7 @@ jobs:
 
   image:
     name: Publish container image
-    needs: [worker, web, backup]
+    needs: [worker, cars, web, backup]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -34,7 +34,7 @@ else
 {
     <div class="share">
         <strong>@(e.JobId is null ? (e.Extra > 0 ? "+" : "") + M(e.Extra) : M(e.Minutes)) min</strong>
-        <small>@(e.JobId is null ? e.Note : (Model.Titles.TryGetValue(e.JobId.Value, out var title) ? $"Restoring “{title}”" : "Restoring a deleted video") + (e.FromAllowance == 0 && e.Extra == 0 ? ", free" : "")) · @e.Created.ToString("d MMM yyyy")</small>
+        <small>@(e.JobId is null ? e.Note : (Model.Titles.TryGetValue(e.JobId.Value, out var title) ? $"Restoring “{title}”" : e.Note != "" ? e.Note : "Restoring a deleted video") + (e.FromAllowance == 0 && e.Extra == 0 ? ", free" : "")) · @e.Created.ToString("d MMM yyyy")</small>
     </div>
 }
 @section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

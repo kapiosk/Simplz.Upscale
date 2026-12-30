@@ -77,7 +77,7 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
         foreach (var word in (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(10))
         {
             var pattern = Like(word);
-            videos = videos.Where(v => EF.Functions.ILike(v.Title, pattern) || EF.Functions.ILike(v.Taken!, pattern) || v.Tags.Any(t => EF.Functions.ILike(t.Name, pattern)));
+            videos = videos.Where(v => EF.Functions.ILike(v.Title, pattern, "\\") || EF.Functions.ILike(v.Taken!, pattern, "\\") || v.Tags.Any(t => EF.Functions.ILike(t.Name, pattern, "\\")));
         }
         return videos;
     }

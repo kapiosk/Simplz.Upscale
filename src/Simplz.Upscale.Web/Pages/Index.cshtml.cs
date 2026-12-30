@@ -73,7 +73,7 @@ public sealed class IndexModel(AppDb db, Access access, Library library) : PageM
         if (!string.IsNullOrEmpty(Album) || !string.IsNullOrEmpty(Person)) return; // those are the owner's own notes
         var pattern = Library.Like(Q ?? "");
         var shared = await db.Videos.AsNoTracking().Include(v => v.Owner)
-            .Where(v => v.Status == VideoStatus.Ready && v.Grants.Any(g => g.UserId == me) && EF.Functions.ILike(v.Title, pattern)).OrderByDescending(v => v.Created).ToListAsync();
+            .Where(v => v.Status == VideoStatus.Ready && v.Grants.Any(g => g.UserId == me) && EF.Functions.ILike(v.Title, pattern, "\\")).OrderByDescending(v => v.Created).ToListAsync();
         Shared = [.. shared.Select(v => new Card(v, access.UserTicket(HttpContext, v.Id), $"From {v.Owner!.DisplayName}"))];
     }
 }

@@ -1,0 +1,127 @@
+@page "/cars/{id:guid}"
+@model CarsModel
+@{
+    var video = Model.Video; var project = Model.Project; var job = Model.Job;
+    ViewData["Title"] = "Passing cars in " + video.Title;
+    var made = Model.Used.Where(s => s.Made).ToList();
+}
+<h1>Passing cars in “<a href="/video/@video.Id">@video.Title</a>”</h1>
+<p class="hint">Finds each car that drives past, makes a short shot that follows it, and blurs number plates. Your recording is not changed.</p>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+@if (Model.Busy)
+{
+    <section class="notice" id="busy" data-state="/cars/@video.Id?handler=State">
+        <progress max="100" value="@job!.Percent" aria-label="Progress"></progress>
+        <p><span data-stage aria-live="polite">@(job.Status == RestoreStatus.Queued ? "Waiting for its turn" : job.Stage)</span> <span data-percent>@job.Percent%</span></p>
+        <p class="hint">You can close this page; the work goes on. <noscript>Reload the page to see how far it is.</noscript></p>
+        <form method="post" asp-page-handler="Cancel" data-confirm="Stop this step? Shots that are already finished are kept."><button class="link danger">Stop</button></form>
+    </section>
+}
+else
+{
+    if (job?.Status == RestoreStatus.Failed) { <p class="error" role="alert">@job.Error</p> }
+    if (job is { Status: RestoreStatus.Done, Kind: EditKind.Export }) { <p class="notice" role="status">The new videos are in <a href="/">your library</a>.</p> }
+    if (project is null)
+    {
+        <p class="notice">First the app looks for movement in the whole recording. Ten minutes of 360 video take a few minutes. It works best when the camera stood still.@(video.Width == 2 * video.Height && !video.Is360 ? " This looks like a 360 video that is not marked as one; mark it first on its own page." : "")</p>
+        <form method="post" asp-page-handler="Scan"><button>Look for movement</button></form>
+    }
+    else
+    {
+        <h2>1. Show where the road is</h2>
+        <p class="hint">Orange is where things moved. Drag over the road in the picture, so that people and trees are left out.</p>
+        <form method="post" asp-page-handler="Find" class="stack" id="road">
+            <div class="road" data-road>
+                <img src="@Model.File("road.jpg", project.Version)" alt="A frame of the recording with movement in orange" draggable="false">
+                <span></span>
+            </div>
+            <div class="trim">
+                <label>Left % <input type="number" name="left" min="0" max="100" step="any" value="@Model.Percent(project.Left, project.Columns)" required></label>
+                <label>Top % <input type="number" name="top" min="0" max="100" step="any" value="@Model.Percent(project.Top, project.Rows)" required></label>
+                <label>Right % <input type="number" name="right" min="0" max="100" step="any" value="@Model.Percent(project.Right, project.Columns)" required></label>
+                <label>Bottom % <input type="number" name="bottom" min="0" max="100" step="any" value="@Model.Percent(project.Bottom, project.Rows)" required></label>
+            </div>
+            <details>
+                <summary>Fine-tune</summary>
+                <fieldset>
+                    <label>A car crosses at least this much of the picture, in % <input type="number" name="travel" min="5" max="100" value="@Math.Round(100.0 * project.MinTravel / project.Columns)" required><small>Higher when people are found as cars, lower when cars are missed</small></label>
+                    <label>Furthest a car moves in a fifth of a second, in % <input type="number" name="jump" min="5" max="100" value="@Math.Round(100.0 * project.MaxJump / project.Columns)" required><small>Higher for fast cars that pass close by</small></label>
+                </fieldset>
+            </details>
+            <button class="@(Model.Shots.Count > 0 ? "secondary" : null)">@(Model.Shots.Count > 0 ? "Find cars again" : "Find cars")</button>
+        </form>
+        if (Model.Shots.Count == 0 && job is { Kind: EditKind.Find, Status: RestoreStatus.Done }) { <p class="notice">No cars were found. Try a larger box, or a lower number under Fine-tune.</p> }
+        if (Model.Shots.Count > 0)
+        {
+            <h2>2. Choose the cars</h2>
+            <p class="hint">@Model.Shots.Count found. Untick what is not a car. Give shots of the same car the same name to put them in one video.</p>
+            <form method="post" asp-page-handler="Save">
+                <datalist id="names">@foreach (var name in Model.Shots.Select(s => s.Car).Where(n => n != "").Distinct().Order()) { <option value="@name"></option> }</datalist>
+                <ul class="grid shots">
+                    @foreach (var shot in Model.Shots)
+                    {
+                        <li>
+                            <label class="pick"><input type="checkbox" name="use" value="@shot.Id" checked="@(!shot.Out)"><span class="visually-hidden">Use the car at @Show.Length(shot.Peak)</span>
+                                <span class="thumb"><img src="@Model.File($"shot-{shot.Id}.jpg", 0)" alt="" loading="lazy"><span class="length">@Show.Length(shot.Peak)</span></span></label>
+                            <input name="car-@shot.Id" value="@shot.Car" list="names" maxlength="80" placeholder="Which car?" aria-label="Name of the car at @Show.Length(shot.Peak)">
+                        </li>
+                    }
+                </ul>
+                <div class="row">
+                    <button asp-page-handler="Make">@(Model.Missing > 0 && made.Count > 0 ? "Save and make the missing shots" : "Save and make the shots")</button>
+                    <button class="secondary">Only save</button>
+                </div>
+            </form>
+        }
+        if (made.Count > 0)
+        {
+            <h2>3. Check the plates</h2>
+            <p class="hint">Look at every picture: finding plates is not perfect. Ticked is blurred in the shot. Number cards of an event stay readable. Pictures marked “Still visible after blurring?” show the blurred shot; tick those where you can read a plate. When a plate has no picture here and is readable in the shot, leave that car out in step 2.</p>
+            @if (!Model.CanStream) { <p class="notice">Shots cannot be played at this address. @if (Model.PlayAt is { } there) { <a href="@there">Open this page where they can</a> }</p> }
+            <form method="post" asp-page-handler="Blur">
+                @foreach (var shot in made)
+                {
+                    <div class="share">
+                        <input type="hidden" name="shown" value="@shot.Id">
+                        <strong>@(shot.Car == "" ? "Car" : shot.Car) at @Show.Length(shot.Peak)</strong>
+                        <div class="review">
+                            @if (Model.CanStream) { <video controls muted playsinline preload="none" poster="@Model.File($"shot-{shot.Id}.jpg", 0)" src="@Model.File($"clip-{shot.Id}.mp4", shot.Version)"></video> }
+                            <div class="plates">
+                                @foreach (var track in shot.Tracks)
+                                {
+                                    var ticked = Simplz.Upscale.Web.Cars.Editor.Wanted(shot, track);
+                                    <label class="pick"><input type="checkbox" name="blur" value="@shot.Id-@track.Number" checked="@ticked">
+                                        <img src="@Model.File($"plate-{shot.Id}-{track.Number}.jpg", shot.Version)" alt="Possible plate" loading="lazy">
+                                        <small>@(track.Late ? "Still visible after blurring?" : track.Card ? "Looks like a card" : "Looks like a plate")</small></label>
+                                }
+                                @if (shot.Tracks.Count == 0) { <small>No plates or cards were found. Watch the shot to be sure.</small> }
+                            </div>
+                        </div>
+                    </div>
+                }
+                <div class="finish"><button class="@(Model.Changes == 0 ? "secondary" : null)">Save, and blur again where needed</button></div>
+            </form>
+            <h2>4. Add to your library</h2>
+            @if (Model.Missing > 0 || Model.Changes > 0) { <p class="hint">Finish the earlier steps first: @(Model.Missing + Model.Changes) of the shots @(Model.Missing + Model.Changes == 1 ? "is" : "are") not ready.</p> }
+            else
+            {
+                <p class="hint">Nobody else sees the new videos until you share them. Doing this twice adds them twice.</p>
+                <form method="post" asp-page-handler="Export" class="stack">
+                    <label class="check"><input type="radio" name="together" value="false" checked> One video for each car</label>
+                    <label class="check"><input type="radio" name="together" value="true"> One video with all cars</label>
+                    @if (Model.Others.Count > 0)
+                    {
+                        <fieldset><legend>Also use the shots from</legend>
+                            <small>Shots of a car with the same name go into one video, in the order they were filmed.</small>
+                            @foreach (var other in Model.Others) { <label class="check"><input type="checkbox" name="also" value="@other.Id"> @other.Title</label> }
+                        </fieldset>
+                    }
+                    <button>Add @(made.Count == 1 ? "1 shot" : $"{made.Count} shots") to the library</button>
+                </form>
+            }
+        }
+        <h2>Start over</h2>
+        <form method="post" asp-page-handler="Remove" data-confirm="Remove the finds, names and shots of this recording? The recording and videos already in your library stay."><button class="link danger">Remove this work</button></form>
+    }
+}
+@section Scripts { <script src="/cars.js" asp-append-version="true" defer></script> }

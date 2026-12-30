@@ -11,9 +11,42 @@ else if (Model.Worker.PreviewsOnly)
 {
     <p class="hint">@Model.Balance.Left.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture) <a href="/account/minutes">processing minutes</a> left.@(Model.Balance.CanStart ? "" : " Waiting jobs start when you have minutes again.")</p>
 }
-@if (Model.Jobs.Count == 0)
+@if (Model.Jobs.Count == 0 && Model.Edits is not { Count: > 0 })
 {
     <p class="hint">@(Model.ShowVideo ? "Nothing yet. Open a video and choose Restore this video." : "Previews and restorations of this video appear here.")</p>
+}
+@foreach (var edit in Model.Edits ?? [])
+{
+    <div class="share">
+        <strong><a href="/video/@edit.VideoId">@edit.Video!.Title</a></strong>
+        <strong class="minor">@Simplz.Upscale.Web.Cars.CarSteps.Name(edit.Kind)</strong>
+        @switch (edit.Status)
+        {
+            case RestoreStatus.Queued:
+                <small>Waiting for its turn</small>
+                break;
+            case RestoreStatus.Running:
+                <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
+                <small>@edit.Percent% · @edit.Stage</small>
+                break;
+            case RestoreStatus.Done:
+                <small>Finished</small>
+                break;
+            case RestoreStatus.Failed:
+                <p class="error">@edit.Error</p>
+                break;
+            case RestoreStatus.Cancelled:
+                <small>Cancelled</small>
+                break;
+        }
+        <div class="row">
+            @if (edit.Kind is not (EditKind.Join360 or EditKind.Mark360)) { <a href="/cars/@edit.VideoId">Open the passing cars</a> }
+            @if (edit.Status is RestoreStatus.Queued or RestoreStatus.Running)
+            {
+                <form method="post" action="/jobs?handler=StopEdit&video=@edit.VideoId" data-confirm="Stop this step? Its progress is lost.">@Html.AntiForgeryToken()<button class="link danger">Stop</button></form>
+            }
+        </div>
+    </div>
 }
 @foreach (var job in Model.Jobs)
 {

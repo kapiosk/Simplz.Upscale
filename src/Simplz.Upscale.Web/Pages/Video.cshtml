@@ -26,7 +26,32 @@ else
 }
 @if (Model.IsOwner && !video.IsPreview && video.Status == VideoStatus.Ready)
 {
-    <p><a class="button" href="/restore/@video.Id">Restore this video</a></p>
+    <p class="row"><a class="button" href="/restore/@video.Id">Restore this video</a> <a class="button secondary" href="/cars/@video.Id">Find passing cars</a></p>
+    @if (Model.Edit is { Status: RestoreStatus.Queued or RestoreStatus.Running, Kind: EditKind.Join360 or EditKind.Mark360 } edit)
+    {
+        <div class="notice" data-pending="true">
+            <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
+            <p>@(edit.Status == RestoreStatus.Queued ? "Waiting for its turn" : edit.Stage) · @edit.Percent%. The result will be a new video in your library.</p>
+            <form method="post" asp-page-handler="StopEdit"><button class="link danger">Stop</button></form>
+        </div>
+    }
+    else
+    {
+        if (Model.Edit is { Kind: EditKind.Join360 or EditKind.Mark360, Status: RestoreStatus.Failed } failed) { <p class="error" role="alert">@failed.Error</p> }
+        if (Model.OtherLens is not null)
+        {
+            <form method="post" asp-page-handler="Join" class="share stack">
+                <div><strong>One lens of a 360 camera</strong><small>The other lens is in your library too. Joined, they make one 360 video. This takes longer than the recording.</small></div>
+                <label>Each lens sees, in degrees <input type="number" name="angle" min="150" max="220" value="187" required><small>187 suits recent Insta360 cameras. Change it when edges do not meet.</small></label>
+                <button>Join into a 360 video</button>
+            </form>
+        }
+        else if (Simplz.Upscale.Web.Cars.Editor.IsLens(video)) { <p class="notice">This is one lens of a 360 camera. Add the file of the other lens too, and you can join them here.</p> }
+        else if (video.Width == 2 * video.Height && !video.Is360)
+        {
+            <form method="post" asp-page-handler="Mark" class="share"><strong>Is this a 360 video?</strong><small>It has the shape of one but is not marked, so players show it flat. This adds a marked copy to your library.</small><button class="link">Add a copy marked as 360 video</button></form>
+        }
+    }
 }
 @if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 @if (Model.IsOwner)

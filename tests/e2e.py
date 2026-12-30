@@ -278,7 +278,7 @@ check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner
 check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
 check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
 tools = {t['name']: t for t in writer.rpc('tools/list')[1]['result']['tools']}
-check('MCP offers its eleven tools', set(tools) == {'list_videos', 'look_at_video', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
+check('MCP offers its tools', set(tools) == {'make_360_video', 'get_passing_cars', 'look_at_passing_cars', 'scan_for_movement', 'find_passing_cars', 'choose_passing_cars', 'make_car_shots', 'choose_plates', 'add_car_shots_to_library', 'stop_video_step', 'list_videos', 'look_at_video', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
 ok, found_videos = reader.tool('list_videos', search='1987')
 check('MCP finds a video by title', ok and any(v['id'] == video for v in found_videos), found_videos)
 check('MCP search treats % as text', reader.tool('list_videos', search='%') == (True, []))
@@ -520,6 +520,7 @@ text = html.unescape(newbie.get(page)[1].decode())
 check('wrong date is refused and changes nothing', 'Χωριό' in text and '1987-13' not in text)
 found = lambda who, **q: theirs in who.get('/?' + urllib.parse.urlencode(q))[1].decode()
 check('search finds title, date, album and person', all(found(newbie, q=q) for q in ('newbie', '1987', 'χωρι', 'μαρία christmas')) and not found(newbie, q='1988') and not found(newbie, q='%'))
+newbie.form(page, 'Rename', title='Newbie VID_2026_01'); check('search finds camera names with underscores', found(newbie, q='vid_2026_01') and not found(newbie, q='vid-2026')); newbie.form(page, 'Rename', title='Newbie')
 check('albums and people filter', found(newbie, album='Christmas') and found(newbie, person='Μαρία') and not found(newbie, album='Christmas', person='Nobody'))
 check('every order works', all(found(newbie, sort=s) for s in ('oldest', 'newest', 'title')))
 known = people(newbie, '')
@@ -605,6 +606,128 @@ if OWN:
     check('home address still opens', visit().status == 200)
 else: check('shared addresses use the visited address', shown == BASE, shown)
 check('pages offer the source code', b'AGPL-3.0' in stranger.get('/account/login')[1])
+
+# Passing cars and 360 video
+def film(name, *args):
+    path = os.path.join(folder, name)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', *args, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'mp4', path], check=True, stderr=subprocess.DEVNULL)
+    return open(path, 'rb').read()
+# A red block with a yellow plate drives from left to right between seconds 3 and 9
+road = film('road.mp4', '-f', 'lavfi', '-i', 'color=0xa0a0a0:s=1280x720:r=25:d=12', '-f', 'lavfi', '-i', 'color=0xc82828:s=300x150:r=25:d=12', '-f', 'lavfi', '-i', 'color=0xe8c414:s=90x22:r=25:d=12',
+            '-f', 'lavfi', '-i', 'sine=440:d=12', '-filter_complex', "[2]drawtext=text='ABC 1234':fontsize=19:fontcolor=black:x=(w-tw)/2:y=(h-th)/2[p];[1][p]overlay=105:100[c];[0][c]overlay=x='-300+(t-3)/6*1580':y=380:shortest=1[v]", '-map', '[v]', '-map', '3:a')
+cars = upload('Rally day.mp4', road); wait(cars)
+cars_page = '/cars/' + cars
+def step(handler, seconds=150, **fields):
+    answer = html.unescape(owner.form(cars_page, handler, **fields)[1].decode())
+    if 'data-state=' not in answer: return answer
+    for _ in range(seconds):
+        if not json.loads(owner.get(cars_page + '?handler=State')[1])['busy']: break
+        time.sleep(1)
+    return html.unescape(owner.get(cars_page)[1].decode())
+def car_file(name, who=owner, **h): return who.get(f'{cars_page}/{name}', **h)
+def newest(title, who=owner): m = re.search(r'/video/([0-9a-f-]{36})', who.get('/?q=' + urllib.parse.quote(title))[1].decode()); return m and m[1]
+check('only the owner can look for cars', friend.get(cars_page)[0] == 404 and '/account/login' in stranger.get(cars_page)[2].url)
+text = step('Scan')
+value = lambda text, name: re.search(rf'name="{name}"[^>]* value="([^"]*)"', text)[1]
+area = {n: value(text, n) for n in ('left', 'top', 'right', 'bottom', 'travel', 'jump')} if 'name="top"' in text else {}
+check('movement is found', area and float(area['top']) < 60 < float(area['bottom']) and car_file('road.jpg')[1][:2] == b'\xff\xd8', text[-1500:])
+check('too small a road is refused', 'too small' in step('Find', **{**area, 'top': 50, 'bottom': 50.5}))
+text = step('Find', **area)
+ids = re.findall(r'name="use" value="(\d+)" checked', text)
+check('the passing car is found once', len(ids) == 1 and car_file(f'shot-{ids[0]}.jpg')[1][:2] == b'\xff\xd8', text[-2500:])
+owner.form(cars_page, 'Make', **{'use': ids[0], 'car-' + ids[0]: 'Red one'})
+jobs_now = html.unescape(owner.get('/jobs')[1].decode())
+check('car work shows in Jobs, only to its owner', 'Passing cars: make the shots' in jobs_now and 'handler=StopEdit&video=' + cars in jobs_now and '/cars/' + cars not in friend.get('/jobs')[1].decode())
+friend.form('/jobs?video=' + cars, 'StopEdit')
+check('others cannot stop it', 'handler=StopEdit&video=' + cars in html.unescape(owner.get('/jobs')[1].decode()))
+check('one step at a time', 'Wait until the current step' in html.unescape(owner.form('/video/' + cars, 'Mark')[1].decode()) + html.unescape(owner.go('POST', cars_page + '?handler=Scan', urllib.parse.urlencode({'__RequestVerificationToken': re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', owner.get('/people')[1].decode())[1]}).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})[1].decode()))
+for _ in range(240):
+    if not json.loads(owner.get(cars_page + '?handler=State')[1])['busy']: break
+    time.sleep(1)
+text = html.unescape(owner.get(cars_page)[1].decode())
+clip = f'clip-{ids[0]}.mp4'
+shot = car_file(clip)
+out = os.path.join(folder, 'shot.mp4'); open(out, 'wb').write(shot[1])
+probe = lambda path, what: subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-show_entries', what, '-of', 'csv=p=0', path], capture_output=True, text=True).stdout
+check('the shot follows the car in 1080p with sound', shot[0] == 200 and '1920,1080,85' in probe(out, 'stream=width,height,nb_read_packets') and 'audio' in probe(out, 'stream=codec_type'), text[-2500:])
+check('the plate is found and blurred', 'Looks like a plate' in text and re.search(r'name="blur" value="[\d-]+" checked', text) is not None, text[-2500:])
+check('phones can ask for a part of a shot', car_file(clip, Range='bytes=0-1')[0] == 206)
+check('shots and plates are private', [car_file(f, friend)[0] for f in (clip, 'road.jpg', f'plate-{ids[0]}-1.jpg')] == [404] * 3 and '/account/login' in car_file(clip, stranger)[2].url)
+check('versions without blur are never sent', car_file(f'raw-{ids[0]}.mp4')[0] == 404 and car_file(f'boxes-{ids[0]}.json')[0] == 404)
+check('shots follow the rule for Cloudflare', car_file(clip, **cloud)[0] == (403 if OWN else 200))
+text = step('Blur', shown=ids[0])  # nothing ticked
+check('a person can say it is not a plate', not re.search(r'name="blur" value="[\d-]+" checked', text) and car_file(clip)[1] != shot[1], text[-2500:])
+step('Export', together='false')
+result = newest('Red one')
+check('the car becomes a video in the library', result and 'data-stream' in wait(result) and '1920 × 1080' in html.unescape(owner.get('/video/' + result)[1].decode()))
+check('the time counts as processing', 'Editing a video' in own_page(owner))
+owner.form(cars_page, 'Remove')
+check('the work can be removed, the videos stay', car_file(clip)[0] == 404 and 'Look for movement' in owner.get(cars_page)[1].decode() and owner.get('/video/' + result)[0] == 200)
+
+def original(id): t = re.search(r'/media/([^/"]+)/download', owner.get('/video/' + id)[1].decode())[1]; path = os.path.join(folder, 'original.mp4'); open(path, 'wb').write(owner.get(f'/media/{t}/download')[1]); return path
+# The same work through MCP
+def claude_step(name, seconds=240, **args):
+    ok, answer = owner_token.tool(name, videoId=cars, **args)
+    if not ok: return ok, answer
+    for _ in range(seconds):
+        if (answer := owner_token.tool('get_passing_cars', videoId=cars)[1])['stepStatus'] not in ('Queued', 'Running'): break
+        time.sleep(1)
+    return answer['stepStatus'] == 'Done', answer
+def claude_sees(view, who=owner_token, **args):
+    content = who.rpc('tools/call', {'name': 'look_at_passing_cars', 'arguments': {'videoId': cars, 'view': view, **args}})[1]['result']['content']
+    return [c['type'] for c in content] == ['text', 'image'] and base64.b64decode(content[1]['data'])[:2] == b'\xff\xd8'
+check('Claude cannot touch the cars of others', not any(foreign.tool(t, videoId=cars)[0] for t in ('get_passing_cars', 'scan_for_movement', 'make_360_video', 'stop_video_step')))
+check('Claude is told what comes first', owner_token.tool('get_passing_cars', videoId=cars)[1]['next'] == 'scan_for_movement' and 'scan_for_movement' in owner_token.tool('make_car_shots', videoId=cars)[1])
+ok, seen = claude_step('scan_for_movement')
+check('Claude measures movement and sees the road', ok and claude_sees('road') and seen['roadPercent']['top'] < 60 < seen['roadPercent']['bottom'], seen)
+check('Claude cannot choose too small a road', 'too small' in str(claude_step('find_passing_cars', top=50, bottom=50.5)[1]))
+ok, seen = claude_step('find_passing_cars')
+check('Claude finds the car and sees it', ok and len(seen['cars']) == 1 and claude_sees('cars'), seen)
+car = seen['cars'][0]['carId'] if seen['cars'] else 0
+ok, seen = owner_token.tool('choose_passing_cars', videoId=cars, cars=[{'carId': car, 'use': False}])
+check('Claude leaves a car out', ok and not seen['cars'][0]['used'] and 'No cars' in owner_token.tool('make_car_shots', videoId=cars)[1])
+owner_token.tool('choose_passing_cars', videoId=cars, cars=[{'carId': car, 'use': True, 'name': 'Blue one'}])
+owner_token.tool('make_car_shots', videoId=cars)
+check('Claude sees the step in its list of jobs', any(s['videoId'] == cars and 'make the shots' in s['step'] for s in owner_token.tool('list_jobs', onlyUnfinished=True)[1]['videoSteps']))
+check('Claude waits for a running step', 'Wait until' in owner_token.tool('choose_passing_cars', videoId=cars, cars=[])[1])
+check('Claude stops a step', owner_token.tool('stop_video_step', videoId=cars)[0] and owner_token.tool('get_passing_cars', videoId=cars)[1]['stepStatus'] == 'Cancelled')
+time.sleep(3)
+ok, seen = claude_step('make_car_shots')
+plates = seen['cars'][0]['plates']
+check('Claude makes the shot and sees the plates and stills', ok and any(p['blurred'] for p in plates) and claude_sees('plates', carId=car) and claude_sees('shot', carId=car), seen)
+ok, seen = claude_step('choose_plates', plates=[{'carId': car, 'plate': p['number'], 'blur': False} for p in plates])
+check('Claude chooses what is blurred', ok and seen['cars'][0]['plates'] and not any(p['blurred'] for p in seen['cars'][0]['plates']), seen)
+ok, seen = claude_step('add_car_shots_to_library')
+check('Claude adds the shot to the library', ok and (made := newest('Blue one')) and 'data-stream' in wait(made), seen)
+
+# The same car in two recordings
+again = upload('Rally again.mp4', road); wait(again)
+first_page, cars_page = cars_page, '/cars/' + again
+text = step('Scan'); text = step('Find', **{n: value(text, n) for n in area})
+other = re.findall(r'name="use" value="(\d+)" checked', text)[0]
+check('unfinished recordings are not offered', f'name="also" value="{again}"' not in owner.get(first_page)[1].decode() and not owner_token.tool('add_car_shots_to_library', videoId=cars, alsoFrom=[again])[0])
+owner_token.tool('choose_passing_cars', videoId=again, cars=[{'carId': int(other), 'name': 'blue ONE'}])
+step('Make', 240, **{'use': other, 'car-' + other: 'blue ONE'})
+before = newest('Blue one')
+check('finished recordings are offered', f'name="also" value="{again}"' in owner.get(first_page)[1].decode())
+cars_page = first_page
+step('Export', together='false', also=again)
+both = newest('Blue one')
+check('shots of one car from two recordings become one video', both and both != before and wait(both) and ',170' in probe(original(both), 'stream=width,height,nb_read_packets'), both)
+
+def result_of(title, seconds=120):
+    for _ in range(seconds):
+        if id := newest(title): wait(id); return id
+        time.sleep(1)
+flat = upload('Around.mp4', film('around.mp4', '-f', 'lavfi', '-i', 'testsrc2=s=640x320:r=25:d=2')); wait(flat)
+owner.form('/video/' + flat, 'Mark')
+made = result_of('Around (360)')
+check('a copy is marked as 360 video', made and 'equirectangular' in probe(original(made), 'stream_side_data=projection') and 'Is this a 360 video' not in owner.get('/video/' + made)[1].decode())
+for lens in ('00', '10'): one = upload(f'VID_20260102_030405_{lens}_001.insv', film(lens + '.mp4', '-f', 'lavfi', '-i', 'testsrc2=s=320x320:r=25:d=2', '-f', 'lavfi', '-i', 'sine=440:d=2')); wait(one)
+check('the other lens is noticed', 'Join into a 360 video' in owner.get('/video/' + one)[1].decode())
+check('Claude joins the lenses', owner_token.tool('make_360_video', videoId=one)[0])
+made = result_of('VID_20260102_030405 (360)')
+check('two lenses become one 360 video', made and '640,320' in probe(original(made), 'stream=width,height') and 'equirectangular' in probe(original(made), 'stream_side_data=projection') and 'audio' in probe(original(made), 'stream=codec_type'))
 
 first = Browser()
 first.form('/account/login', email='owner@example.com', password=password)

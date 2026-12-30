@@ -17,3 +17,6 @@ jobs.json
 
 # Passwords and keys
 .env
+
+# Notes about one real installation
+HANDOFF.md

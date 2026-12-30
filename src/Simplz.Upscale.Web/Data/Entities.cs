@@ -140,6 +140,9 @@ public sealed class Video
     public int Width { get; set; }
     public int Height { get; set; }
 
+    /// <summary>Its file is marked as 360 video.</summary>
+    public bool Is360 { get; set; }
+
     /// <summary>The AES-128 key of the streaming copy. It never goes into the bucket.</summary>
     public byte[] StreamKey { get; set; } = [];
     public DateTimeOffset Created { get; set; }
@@ -252,6 +255,60 @@ public sealed class RestoreJob
 
     /// <summary>The owner was told, or did not want to be.</summary>
     public bool Notified { get; set; }
+}
+
+public enum EditKind { Mark360, Join360, Scan, Find, Make, Blur, Export }
+
+/// <summary>Work on a video that this app does itself: 360 video and shots of passing cars.</summary>
+public sealed class EditJob
+{
+    public Guid Id { get; set; }
+    public Guid VideoId { get; set; }
+    public Video? Video { get; set; }
+    public EditKind Kind { get; set; }
+
+    /// <summary>For joining: the recording of the other lens, and how many degrees each lens sees.</summary>
+    public Guid? OtherId { get; set; }
+    public int LensAngle { get; set; }
+
+    /// <summary>For exporting: one video with every car, instead of one for each.</summary>
+    public bool Together { get; set; }
+
+    /// <summary>For exporting: other recordings whose shots go into the same videos.</summary>
+    public List<Guid> Also { get; set; } = [];
+    public RestoreStatus Status { get; set; }
+    public int Percent { get; set; }
+    public string Stage { get; set; } = "";
+    public string? Error { get; set; }
+    public DateTimeOffset Created { get; set; }
+    public double Seconds { get; set; }
+}
+
+/// <summary>What is known about the cars that pass in a video. Its pictures and shots are in the video's folder, under "cars".</summary>
+public sealed class CarProject
+{
+    public Guid VideoId { get; set; }
+
+    /// <summary>Size of the grid of blocks in which movement was measured, and samples a second.</summary>
+    public int Rows { get; set; }
+    public int Columns { get; set; }
+    public double Rate { get; set; }
+
+    public int Top { get; set; }
+    public int Bottom { get; set; }
+    public int Left { get; set; }
+    public int Right { get; set; }
+
+    /// <summary>In blocks: how far something must travel to count as a car, and how far it can jump between two samples.</summary>
+    public int MinTravel { get; set; }
+    public int MaxJump { get; set; }
+
+    /// <summary>Changes when the picture of the road is made again.</summary>
+    public long Version { get; set; }
+    public string Shots { get; set; } = "[]";
+
+    public List<Cars.CarShot> ReadShots() => System.Text.Json.JsonSerializer.Deserialize<List<Cars.CarShot>>(Shots)!;
+    public void SaveShots(List<Cars.CarShot> shots) => Shots = System.Text.Json.JsonSerializer.Serialize(shots);
 }
 
 /// <summary>Lets a program, such as Claude, act for an account.</summary>
