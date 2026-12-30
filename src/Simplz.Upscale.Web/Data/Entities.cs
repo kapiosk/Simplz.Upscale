@@ -281,6 +281,8 @@ public sealed class EditJob
     public string Stage { get; set; } = "";
     public string? Error { get; set; }
     public DateTimeOffset Created { get; set; }
+
+    /// <summary>Time spent on it so far.</summary>
     public double Seconds { get; set; }
 }
 

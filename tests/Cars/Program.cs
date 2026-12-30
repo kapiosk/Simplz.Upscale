@@ -1,5 +1,6 @@
 // Checks finding cars, following them, blurring and 360 tagging on small generated videos. Needs FFmpeg, no model and no recordings.
 // Usage: dotnet run --project tests/Cars
+using Simplz.Upscale.Web;
 using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Media;
 
@@ -122,6 +123,11 @@ try
         var met = new Motion(60, 200, 5, samples).FindCars(new Road(0, 60, 0, 200), 50, 40);
         Check("two cars that meet are both found", met.Count == 2 && met.Any(s => s.Places[^1].X < 40) && met.Any(s => s.Places[^1].X > 150), string.Join(", ", met.Select(s => (s.Peak, s.Places[0].X, s.Places[^1].X))));
     }
+
+    // Time left
+    Check("time left waits for a fair guess", TimeLeft.Text(2, 60) is null && TimeLeft.Text(50, 4) is null && TimeLeft.Text(100, 60) is null);
+    Check("time left in words", (TimeLeft.Text(90, 100), TimeLeft.Text(25, 300), TimeLeft.Text(10, 1000), TimeLeft.Text(50, 3600)) is
+        ("less than a minute left", "about 15 min left", "about 2 h 30 min left", "about 1 h left"), (TimeLeft.Text(90, 100), TimeLeft.Text(25, 300), TimeLeft.Text(10, 1000), TimeLeft.Text(50, 3600)));
 
     // Plates and cards, with made-up boxes: found on frames 10 to 29, but not on 15 to 17
     var frames = new List<byte[]>();

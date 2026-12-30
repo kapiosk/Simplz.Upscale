@@ -92,7 +92,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
         var job = await db.Edits.Include(j => j.Video).Where(j => j.Status == RestoreStatus.Queued &&
             (j.Video!.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil)).OrderBy(j => j.Created).FirstOrDefaultAsync(ct);
         if (job is null || await db.Edits.Where(j => j.Id == job.Id && j.Status == RestoreStatus.Queued)
-            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Running).SetProperty(j => j.Stage, "Starting"), ct) == 0) return job is not null;
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Running).SetProperty(j => j.Stage, "Starting").SetProperty(j => j.Percent, 0).SetProperty(j => j.Seconds, 0), ct) == 0) return job is not null;
 
         var video = job.Video!;
         var clock = Stopwatch.StartNew();
@@ -123,13 +123,15 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
     private async Task RunAsync(AppDb db, Credits credits, EditJob job, Video video, CancellationToken ct)
     {
         var lastReport = 0L;
+        var clock = Stopwatch.StartNew();
         async Task Report(string stage, double part)
         {
             // Without a stage it only checks, right before saving, that nobody stopped this step meanwhile.
             if (stage != "" && lastReport != 0 && Stopwatch.GetElapsedTime(lastReport) < TimeSpan.FromSeconds(2)) return;
             lastReport = Stopwatch.GetTimestamp();
             if (await db.Edits.Where(j => j.Id == job.Id && j.Status == RestoreStatus.Running)
-                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Percent, j => stage == "" ? j.Percent : (int)(Math.Clamp(part, 0, 1) * 99)).SetProperty(j => j.Stage, j => stage == "" ? j.Stage : stage), ct) == 0) throw new CancelledException();
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Percent, j => stage == "" ? j.Percent : (int)(Math.Clamp(part, 0, 1) * 99)).SetProperty(j => j.Stage, j => stage == "" ? j.Stage : stage)
+                    .SetProperty(j => j.Seconds, clock.Elapsed.TotalSeconds), ct) == 0) throw new CancelledException();
         }
 
         if (job.Kind is EditKind.Mark360 or EditKind.Join360) { await Make360Async(db, credits, job, video, Report, ct); return; }

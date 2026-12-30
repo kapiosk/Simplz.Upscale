@@ -416,6 +416,7 @@ def work(job, seconds=7):
     worker.call(job['id'] + '/progress', {'percent': 1, 'stage': ''}); time.sleep(seconds); worker.call(job['id'] + '/progress', {'percent': 50, 'stage': ''})
 newbie.form('/restore/' + theirs, 'Full', **settings)
 job = take(); work(job)
+check('jobs page shows the time left', '50% · ' in (p := html.unescape(newbie.get('/jobs')[1].decode())) and 'less than a minute left' in p)
 check('no minutes are counted before the end', '12 minutes left' in own_page(newbie))
 deliver(job, data)
 check('finished job uses minutes', '11.8 minutes left' in own_page(newbie) or '11.9 minutes left' in own_page(newbie), own_page(newbie)[-1200:])

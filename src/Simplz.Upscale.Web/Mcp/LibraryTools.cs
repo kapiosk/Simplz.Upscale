@@ -17,9 +17,9 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         Guid? RestoredFrom, bool Is360, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People, bool? Described);
     public sealed record LinkInfo(Guid LinkId, string For, string Url, DateTimeOffset? Expires, bool Expired, bool ViewOnly, bool HasPassword, bool NameOverVideo, int TimesOpened);
     public sealed record AccountShare(string Email, string Name, bool ViewOnly);
-    public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
+    public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? TimeLeft, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
     public sealed record VideoDetails(VideoInfo Video, List<LinkInfo> Links, List<AccountShare> Accounts, List<JobInfo> RecentJobs);
-    public sealed record StepInfo(Guid VideoId, string Title, string Step, string Status, int Percent, string? Stage, string? Error, DateTimeOffset Started);
+    public sealed record StepInfo(Guid VideoId, string Title, string Step, string Status, int Percent, string? Stage, string? TimeLeft, string? Error, DateTimeOffset Started);
     public sealed record JobList(string Worker, List<JobInfo> Jobs, List<StepInfo> VideoSteps);
     public sealed record NewLink(LinkInfo Link, string? Password);
 
@@ -106,7 +106,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         var steps = await db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me && (!onlyUnfinished || e.Status == RestoreStatus.Queued || e.Status == RestoreStatus.Running))
             .OrderByDescending(e => e.Created).Take(30).ToListAsync();
         return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
-            [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, e.Error, e.Created))]);
+            [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, TimeLeft.Of(e), e.Error, e.Created))]);
     }
 
     [McpServerTool(Name = "start_restoration", Destructive = false, Idempotent = false, OpenWorld = false), Description(
@@ -218,5 +218,5 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
     private LinkInfo Describe(ShareLink l) => new(l.Id, l.Label, Url($"/s/{l.Token}"), l.Expires, !l.IsActive(DateTimeOffset.UtcNow), !l.AllowDownload, l.PasswordHash is not null, l.Watermark, l.Views);
 
     private JobInfo Describe(RestoreJob j) => new(j.Id, j.VideoId, j.PreviewAt is { } at ? $"10-second preview from {Pages.Show.Length(at)}" : "Whole video", j.Status.ToString(),
-        j.Percent, j.Stage is "" ? null : j.Stage, j.Error, j.Settings.Summary(), j.ResultId, j.ResultId is { } r ? Url($"/video/{r}") : null);
+        j.Percent, j.Stage is "" ? null : j.Stage, TimeLeft.Of(j), j.Error, j.Settings.Summary(), j.ResultId, j.ResultId is { } r ? Url($"/video/{r}") : null);
 }

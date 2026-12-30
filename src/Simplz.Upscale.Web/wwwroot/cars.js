@@ -10,6 +10,7 @@ if (busy) setInterval(async () => {
         busy.querySelector('progress').value = state.percent;
         busy.querySelector('[data-stage]').textContent = state.stage;
         busy.querySelector('[data-percent]').textContent = state.percent + '%';
+        busy.querySelector('[data-left]').textContent = state.left ?? '';
     } catch { /* try again next time */ }
 }, 2000);
 

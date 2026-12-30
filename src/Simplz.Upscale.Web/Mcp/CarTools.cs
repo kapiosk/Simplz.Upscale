@@ -17,7 +17,7 @@ public sealed class CarTools(SiteAddress address, AppDb db, Editor editor, Credi
     public sealed record RoadInfo(double Left, double Top, double Right, double Bottom, double Travel, double Jump);
     public sealed record PlateInfo(int Number, string LooksLike, bool Blurred, bool BlurNext);
     public sealed record CarInfo(int CarId, string At, string? Name, bool Used, bool ShotMade, List<PlateInfo> Plates);
-    public sealed record CarsInfo(Guid VideoId, string Title, string? Step, string? StepStatus, int Percent, string? Stage, string? Error, RoadInfo? RoadPercent, List<CarInfo> Cars, string Next, string Page);
+    public sealed record CarsInfo(Guid VideoId, string Title, string? Step, string? StepStatus, int Percent, string? Stage, string? TimeLeft, string? Error, RoadInfo? RoadPercent, List<CarInfo> Cars, string Next, string Page);
     public sealed record CarChoice([property: Description("From get_passing_cars")] int CarId,
         [property: Description("False when it is not a car or should be left out")] bool? Use = null,
         [property: Description("Name of the car. Shots with the same name become one video")] string? Name = null);
@@ -242,7 +242,7 @@ public sealed class CarTools(SiteAddress address, AppDb db, Editor editor, Credi
             : used.Exists(s => !s.Made) ? "look_at_passing_cars with view cars, choose_passing_cars, then make_car_shots"
             : used.Exists(Editor.Changed) ? "choose_plates, to blur the changed shots again"
             : "look_at_passing_cars with view plates and view shot for each car, choose_plates where the guess is wrong, then add_car_shots_to_library";
-        return new CarsInfo(video.Id, video.Title, job is null ? null : CarSteps.Name(job.Kind), job?.Status.ToString(), job?.Percent ?? 0, job?.Stage is "" ? null : job?.Stage, job?.Error,
+        return new CarsInfo(video.Id, video.Title, job is null ? null : CarSteps.Name(job.Kind), job?.Status.ToString(), job?.Percent ?? 0, job?.Stage is "" ? null : job?.Stage, job is null ? null : TimeLeft.Of(job), job?.Error,
             project is null ? null : RoadOf(project),
             [.. shots.Select(s => new CarInfo(s.Id, Pages.Show.Length(s.Peak), s.Car is "" ? null : s.Car, !s.Out, s.Made, [.. s.Tracks.Select(t => new PlateInfo(t.Number, Guess(t), t.Blur, Editor.Wanted(s, t)))]))],
             next, $"{address.For(Http.Request)}/cars/{video.Id}");

@@ -27,7 +27,7 @@ else if (Model.Worker.PreviewsOnly)
                 break;
             case RestoreStatus.Running:
                 <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
-                <small>@edit.Percent% · @edit.Stage</small>
+                <small>@edit.Percent% · @edit.Stage@(TimeLeft.Of(edit) is { } left ? $" · {left}" : "")</small>
                 break;
             case RestoreStatus.Done:
                 <small>Finished</small>
@@ -62,7 +62,7 @@ else if (Model.Worker.PreviewsOnly)
                 break;
             case RestoreStatus.Running:
                 <progress max="100" value="@job.Percent" aria-label="Progress"></progress>
-                <small>@job.Percent% · @job.Stage</small>
+                <small>@job.Percent% · @job.Stage@(TimeLeft.Of(job) is { } left ? $" · {left}" : "")</small>
                 break;
             case RestoreStatus.Done when !ready && job.Result is { Status: not VideoStatus.Failed }:
                 <small>Finished, getting it ready to watch</small>

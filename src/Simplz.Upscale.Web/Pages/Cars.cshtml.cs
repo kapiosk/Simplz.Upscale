@@ -61,7 +61,7 @@ public sealed class CarsModel(AppDb db, Editor editor, Credits credits, Stores s
         if (Editor.IsFinished(Shots)) Others = await Editor.OthersAsync(db, Video);
     }
 
-    public IActionResult OnGetState() => new JsonResult(new { busy = Busy, percent = Job?.Percent ?? 0, stage = Job?.Status == RestoreStatus.Queued ? "Waiting for its turn" : Job?.Stage });
+    public IActionResult OnGetState() => new JsonResult(new { busy = Busy, percent = Job?.Percent ?? 0, left = Job is null ? null : TimeLeft.Of(Job), stage = Job?.Status == RestoreStatus.Queued ? "Waiting for its turn" : Job?.Stage });
 
     public Task<IActionResult> OnPostScanAsync() => StartAsync(EditKind.Scan);
 

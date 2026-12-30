@@ -12,7 +12,7 @@
 {
     <section class="notice" id="busy" data-state="/cars/@video.Id?handler=State">
         <progress max="100" value="@job!.Percent" aria-label="Progress"></progress>
-        <p><span data-stage aria-live="polite">@(job.Status == RestoreStatus.Queued ? "Waiting for its turn" : job.Stage)</span> <span data-percent>@job.Percent%</span></p>
+        <p><span data-stage aria-live="polite">@(job.Status == RestoreStatus.Queued ? "Waiting for its turn" : job.Stage)</span> <span data-percent>@job.Percent%</span> <span data-left>@TimeLeft.Of(job)</span></p>
         <p class="hint">You can close this page; the work goes on. <noscript>Reload the page to see how far it is.</noscript></p>
         <form method="post" asp-page-handler="Cancel" data-confirm="Stop this step? Shots that are already finished are kept."><button class="link danger">Stop</button></form>
     </section>
