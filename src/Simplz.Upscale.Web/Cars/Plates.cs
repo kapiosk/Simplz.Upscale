@@ -77,7 +77,7 @@ public static class Plates
     }
 
     /// <summary>Where to blur in each frame. Gaps are filled only inside a track, and its ends run on for a few frames.</summary>
-    public static List<Box>[] Areas(int frames, IEnumerable<List<(int Frame, Box Box)>> tracks)
+    public static List<Box>[] Areas(int frames, IReadOnlyList<List<(int Frame, Box Box)>> tracks)
     {
         var areas = Enumerable.Range(0, frames).Select(_ => new List<Box>()).ToArray();
         foreach (var track in tracks)
@@ -87,13 +87,28 @@ public static class Plates
                 var step = track[i].Box.Step(track[i + 1].Box, track[i + 1].Frame - track[i].Frame);
                 for (var f = track[i].Frame; f < track[i + 1].Frame; f++) areas[f].Add(track[i].Box.Move(step, f - track[i].Frame));
             }
-            var still = new Box(0, 0, 0, 0);
-            var into = track.Count > 1 ? track[0].Box.Step(track[1].Box, track[1].Frame - track[0].Frame) : still;
-            var onward = track.Count > 1 ? track[^2].Box.Step(track[^1].Box, track[^1].Frame - track[^2].Frame) : still;
+            var into = track.Count > 1 ? track[0].Box.Step(track[1].Box, track[1].Frame - track[0].Frame) : Direction(track[0]);
+            var onward = track.Count > 1 ? track[^2].Box.Step(track[^1].Box, track[^1].Frame - track[^2].Frame) : into;
             for (var f = Math.Max(0, track[0].Frame - RunOn); f < track[0].Frame; f++) areas[f].Add(track[0].Box.Move(into, f - track[0].Frame));
             for (var f = track[^1].Frame; f <= Math.Min(frames - 1, track[^1].Frame + RunOn); f++) areas[f].Add(track[^1].Box.Move(onward, f - track[^1].Frame));
         }
         return areas;
+
+        // A plate that crosses the picture fast is too far away in the next frame to be joined, so each frame has a track of its own.
+        // The closest box of the same size in a frame nearby then tells where it is going.
+        Box Direction((int Frame, Box Box) at)
+        {
+            var (to, away) = (at, double.MaxValue);
+            foreach (var other in tracks.SelectMany(t => ((int Frame, Box Box)[])[t[0], t[^1]]))
+            {
+                double apart = Math.Abs(other.Frame - at.Frame), x = Math.Abs(other.Box.X - at.Box.X), y = Math.Abs(other.Box.Y - at.Box.Y);
+                if (apart is < 1 or > RunOn || Math.Min(other.Box.Width, at.Box.Width) < 0.5 * Math.Max(other.Box.Width, at.Box.Width) ||
+                    Math.Min(other.Box.Height, at.Box.Height) < 0.5 * Math.Max(other.Box.Height, at.Box.Height) ||
+                    x > 3 * at.Box.Width * apart || y > at.Box.Height * apart || x + y + 100 * apart >= away) continue;
+                (to, away) = (other, x + y + 100 * apart);
+            }
+            return to.Frame > at.Frame ? at.Box.Step(to.Box, to.Frame - at.Frame) : to.Frame < at.Frame ? to.Box.Step(at.Box, at.Frame - to.Frame) : new Box(0, 0, 0, 0);
+        }
     }
 
     public static void Blur(byte[] frame, IEnumerable<Box> areas)

@@ -357,7 +357,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
 
     private async Task BlurAsync(string raw, string clean, CarShot shot, Found found, CancellationToken ct)
     {
-        var areas = Plates.Areas(shot.Frames, Plates.Decide(found.Plates, found.Late, shot.Fixes).Where(t => t.Track.Blur).Select(t => t.Boxes));
+        var areas = Plates.Areas(shot.Frames, [.. Plates.Decide(found.Plates, found.Late, shot.Fixes).Where(t => t.Track.Blur).Select(t => t.Boxes)]);
         var clip = await Clip.ReadAsync(raw, ct);
         await using var reader = new FrameReader(Read(raw));
         await using var writer = new FrameWriter(Follow.Width, Follow.Height, clip.RateText, ["-i", raw, "-map", "0:v", "-map", "1:a?", "-c:a", "copy", .. Follow.Encode(18, _threads), clean]);

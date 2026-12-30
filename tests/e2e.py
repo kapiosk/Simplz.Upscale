@@ -84,9 +84,10 @@ def upload(name, data, interrupt=False, who=None):
     check(f'upload of {name} completes', owner.api('POST', f"/api/uploads/{start['id']}/complete")[0] == 200)
     return start['id']
 
+PATIENCE = 900  # seconds for one step: a small computer is slow, and a step that ends is noticed at once
 def wait(video, who=None):
     owner = who or globals()['owner']
-    for _ in range(120):
+    for _ in range(PATIENCE):
         page = owner.get('/video/' + video)[1].decode()
         if 'data-pending="true"' not in page: return page
         time.sleep(1)
@@ -618,7 +619,7 @@ road = film('road.mp4', '-f', 'lavfi', '-i', 'color=0xa0a0a0:s=1280x720:r=25:d=1
             '-f', 'lavfi', '-i', 'sine=440:d=12', '-filter_complex', "[2]drawtext=text='ABC 1234':fontsize=19:fontcolor=black:x=(w-tw)/2:y=(h-th)/2[p];[1][p]overlay=105:100[c];[0][c]overlay=x='-300+(t-3)/6*1580':y=380:shortest=1[v]", '-map', '[v]', '-map', '3:a')
 cars = upload('Rally day.mp4', road); wait(cars)
 cars_page = '/cars/' + cars
-def step(handler, seconds=150, **fields):
+def step(handler, seconds=PATIENCE, **fields):
     answer = html.unescape(owner.form(cars_page, handler, **fields)[1].decode())
     if 'data-state=' not in answer: return answer
     for _ in range(seconds):
@@ -642,7 +643,7 @@ check('car work shows in Jobs, only to its owner', 'Passing cars: make the shots
 friend.form('/jobs?video=' + cars, 'StopEdit')
 check('others cannot stop it', 'handler=StopEdit&video=' + cars in html.unescape(owner.get('/jobs')[1].decode()))
 check('one step at a time', 'Wait until the current step' in html.unescape(owner.form('/video/' + cars, 'Mark')[1].decode()) + html.unescape(owner.go('POST', cars_page + '?handler=Scan', urllib.parse.urlencode({'__RequestVerificationToken': re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', owner.get('/people')[1].decode())[1]}).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})[1].decode()))
-for _ in range(240):
+for _ in range(PATIENCE):
     if not json.loads(owner.get(cars_page + '?handler=State')[1])['busy']: break
     time.sleep(1)
 text = html.unescape(owner.get(cars_page)[1].decode())
@@ -667,7 +668,7 @@ check('the work can be removed, the videos stay', car_file(clip)[0] == 404 and '
 
 def original(id): t = re.search(r'/media/([^/"]+)/download', owner.get('/video/' + id)[1].decode())[1]; path = os.path.join(folder, 'original.mp4'); open(path, 'wb').write(owner.get(f'/media/{t}/download')[1]); return path
 # The same work through MCP
-def claude_step(name, seconds=240, **args):
+def claude_step(name, seconds=PATIENCE, **args):
     ok, answer = owner_token.tool(name, videoId=cars, **args)
     if not ok: return ok, answer
     for _ in range(seconds):
@@ -708,7 +709,7 @@ text = step('Scan'); text = step('Find', **{n: value(text, n) for n in area})
 other = re.findall(r'name="use" value="(\d+)" checked', text)[0]
 check('unfinished recordings are not offered', f'name="also" value="{again}"' not in owner.get(first_page)[1].decode() and not owner_token.tool('add_car_shots_to_library', videoId=cars, alsoFrom=[again])[0])
 owner_token.tool('choose_passing_cars', videoId=again, cars=[{'carId': int(other), 'name': 'blue ONE'}])
-step('Make', 240, **{'use': other, 'car-' + other: 'blue ONE'})
+step('Make', **{'use': other, 'car-' + other: 'blue ONE'})
 before = newest('Blue one')
 check('finished recordings are offered', f'name="also" value="{again}"' in owner.get(first_page)[1].decode())
 cars_page = first_page
@@ -716,7 +717,7 @@ step('Export', together='false', also=again)
 both = newest('Blue one')
 check('shots of one car from two recordings become one video', both and both != before and wait(both) and ',170' in probe(original(both), 'stream=width,height,nb_read_packets'), both)
 
-def result_of(title, seconds=120):
+def result_of(title, seconds=PATIENCE):
     for _ in range(seconds):
         if id := newest(title): wait(id); return id
         time.sleep(1)

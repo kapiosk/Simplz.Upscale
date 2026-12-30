@@ -64,6 +64,7 @@ jobs:
             sed -i "s/^$name=.*/$name=$(openssl rand -hex 16)/" .env
           done
           sed -i "s/^FORM_POSTS_PER_MINUTE=.*/FORM_POSTS_PER_MINUTE=60/" .env
+          sed -i "s/^EDIT_THREADS=.*/EDIT_THREADS=$(nproc)/" .env
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: docker compose up -d --build
       - name: Test from sign-up to deletion

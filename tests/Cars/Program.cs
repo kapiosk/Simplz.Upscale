@@ -156,7 +156,7 @@ try
     }
     List<int>[] Blurred(List<PlateFix> fixes)
     {
-        var areas = Plates.Areas(40, Plates.Decide(found, [], fixes).Where(t => t.Track.Blur).Select(t => t.Boxes));
+        var areas = Plates.Areas(40, [.. Plates.Decide(found, [], fixes).Where(t => t.Track.Blur).Select(t => t.Boxes)]);
         return [.. (((int, int, int)[])[(400, 500, 100), (560, 590, 120), (800, 830, 120), (510, 540, 100)])
             .Select(p => Enumerable.Range(0, 40).Where(i =>
             {
@@ -167,6 +167,10 @@ try
     }
     var tracks = Plates.Decide(found, [], []);
     Check("card, plate, plate", tracks.Select(t => t.Track.Card).SequenceEqual((bool[])[true, false, false]), string.Join(", ", tracks.Select(t => t.Track)));
+    // 90 pixels a frame, so that every frame is a track of its own
+    var fast = Plates.Decide([.. Enumerable.Range(0, 30).Select(f => f is >= 10 and < 15 ? new List<Box> { new(f * 90, 500, f * 90 + 60, 540) } : [])], [], []);
+    var follows = Plates.Areas(30, [.. fast.Select(t => t.Boxes)]);
+    Check("blur keeps up with a fast plate before and after it is seen", fast.Count == 5 && Enumerable.Range(7, 11).All(f => follows[f].Any(b => Math.Abs(b.X - f * 90 - 30) < 1)), string.Join(", ", follows.Select(a => a.Count)));
     var result = Blurred([]);
     var expected = Enumerable.Range(7, 26).ToList();
     Check("yellow plate blurred on frames 7 to 32", result[1].SequenceEqual(expected), string.Join(",", result[1]));
