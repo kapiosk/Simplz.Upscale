@@ -20,7 +20,7 @@ else
     <h1>@Model.Link.Video!.Title</h1>
     <partial name="_Player" model="Model.Player" />
     <p class="facts">@Show.Length(Model.Link.Video.Duration) · Shared by @Model.Link.Video.Owner!.DisplayName
-        @if (Model.Player.Download) { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+        @if (Model.Player.Download) { <a href="/media/@Model.Player.Ticket/download">@Model.Link.Video.DownloadLabel</a> }
     </p>
 }
 @section Scripts {

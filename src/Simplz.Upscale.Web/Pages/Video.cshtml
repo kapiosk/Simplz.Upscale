@@ -7,7 +7,7 @@
     <partial name="_Player" model="Model.Player" />
     <p class="facts">@Show.Length(video.Duration) · @video.Width × @video.Height · @Show.Size(video.Size)
         @if (!Model.Player.Download) { <span>View only</span> }
-        else { <a href="/media/@Model.Player.Ticket/download">Download original</a> }
+        else { <a href="/media/@Model.Player.Ticket/download">@video.DownloadLabel</a> }
     </p>
 }
 else
@@ -42,7 +42,7 @@ else
                 </label>
                 <label>Password (optional) <input name="password" type="text" autocomplete="off" maxlength="100"></label>
                 <label class="check"><input type="checkbox" name="watermark" value="true" checked> Show their name over the video</label>
-                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
+                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading</label>
                 <button>Create link</button>
             </form>
             @foreach (var link in video.Links.OrderByDescending(l => l.Created))
@@ -68,7 +68,7 @@ else
                         aria-expanded="false" aria-controls="people" data-people="/video/@video.Id?handler=People&q="></label>
                     <ul id="people" role="listbox" aria-label="People" hidden></ul>
                 </div>
-                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading the original</label>
+                <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading</label>
                 <button>Share</button>
             </form>
             @foreach (var grant in video.Grants)

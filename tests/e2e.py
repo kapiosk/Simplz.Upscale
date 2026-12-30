@@ -524,6 +524,7 @@ for _ in range(90):
 time.sleep(12)  # long enough for a second, wrong round
 check('owner is told once when it can be watched', len(told()) == (2 if OWN else 1), told())
 check('message names the video', not OWN or any('Newbie' in m.get('message', '') for m in fake('/_messages')))
+check('download button says which version it is', '>Download restored version<' in newbie.get('/video/' + result)[1].decode() and '>Download original<' in newbie.get('/video/' + theirs)[1].decode())
 check('restored video keeps date, albums and people', 'Χωριό' in html.unescape(newbie.get('/video/' + result)[1].decode()) and found(newbie, q='1987'))
 newbie.get('/jobs'); check('news go away after looking', not badge(newbie))
 

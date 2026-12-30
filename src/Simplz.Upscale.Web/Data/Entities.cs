@@ -153,6 +153,12 @@ public sealed class Video
     /// <summary>The owner's own storage that holds this video; empty means the app's storage.</summary>
     public Guid? StorageId { get; set; }
 
+    /// <summary>Also true when the original is gone, or when a file made with the command line tool was added; its name still tells.</summary>
+    public bool IsRestored => !IsPreview && (SourceId is not null || Path.GetFileNameWithoutExtension(FileName) is var name &&
+        (name.EndsWith(".restored", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".upscaled", StringComparison.OrdinalIgnoreCase)));
+
+    public string DownloadLabel => IsPreview ? "Download preview" : IsRestored ? "Download restored version" : "Download original";
+
     public string OriginalPath => $"videos/{Id:N}/original";
     public string StreamPath => $"videos/{Id:N}/stream/";
     public string Folder => $"videos/{Id:N}/";
