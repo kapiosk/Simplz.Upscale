@@ -52,6 +52,7 @@ public static class Import
         };
         var store = await stores.OfAsync(video);
         video.UploadHandle = await store.BeginUploadAsync(video.OriginalPath, default);
+        await Library.ReadTitleAsync(db, video);
         db.Videos.Add(video);
         await db.SaveChangesAsync();
         try

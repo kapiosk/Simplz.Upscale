@@ -129,7 +129,7 @@ public static class WorkerApi
                 Id = Guid.NewGuid(), OwnerId = source.OwnerId, SourceId = source.Id, IsPreview = preview, Size = start.Size,
                 Title = $"{source.Title[..Math.Min(source.Title.Length, 185)]} ({(preview ? "preview" : "restored")})",
                 FileName = $"{Path.GetFileNameWithoutExtension(source.FileName)}.{(preview ? "preview" : "restored")}.mkv",
-                Taken = source.Taken, Tags = preview ? [] : [.. (await db.Tags.AsNoTracking().Where(t => t.VideoId == source.Id).ToListAsync(ct)).Select(t => new VideoTag { Kind = t.Kind, Name = t.Name })],
+                Taken = source.Taken, LookedAt = source.LookedAt, Tags = preview ? [] : [.. (await db.Tags.AsNoTracking().Where(t => t.VideoId == source.Id).ToListAsync(ct)).Select(t => new VideoTag { Kind = t.Kind, Name = t.Name })],
                 StorageId = await Stores.CurrentAsync(db, source.OwnerId, ct), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
             };
             video.UploadHandle = await (await stores.OfAsync(video, ct)).BeginUploadAsync(video.OriginalPath, ct);

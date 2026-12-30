@@ -58,6 +58,16 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
             .Select(n => new VideoTag { VideoId = video.Id, Kind = kind, Name = n });
     }
 
+    /// <summary>Fills in what the title of a new video says about its date, albums and people.</summary>
+    public static async Task ReadTitleAsync(AppDb db, Video video, CancellationToken ct = default)
+    {
+        var known = await db.Tags.Where(t => db.Videos.Any(v => v.Id == t.VideoId && v.OwnerId == video.OwnerId)).Select(t => new { t.Kind, t.Name }).Distinct().OrderBy(t => t.Name).ToListAsync(ct);
+        string[] Known(TagKind kind) => [.. known.Where(t => t.Kind == kind).Select(t => t.Name)];
+        var hints = TitleHints.Read(video.Title, Known(TagKind.Album), Known(TagKind.Person), DateOnly.FromDateTime(DateTime.UtcNow));
+        video.Taken = hints.Taken;
+        video.Tags = [.. hints.Albums.Select(a => new VideoTag { Kind = TagKind.Album, Name = a }), .. hints.People.Select(p => new VideoTag { Kind = TagKind.Person, Name = p })];
+    }
+
     private static bool IsDate(string text) => (string[])["yyyy", "yyyy-MM", "yyyy-MM-dd"] is var formats &&
         DateOnly.TryParseExact(text, formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date) && date.Year is >= 1850 and <= 2200;
 
@@ -111,7 +121,7 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
             .OrderByDescending(u => Plain(u.DisplayName).StartsWith(wanted, StringComparison.Ordinal)).ThenBy(u => Plain(u.DisplayName), StringComparer.Ordinal).Take(most)];
     }
 
-    private static string Plain(string text) => string.Concat(text.Trim().Normalize(System.Text.NormalizationForm.FormD)
+    internal static string Plain(string text) => string.Concat(text.Trim().Normalize(System.Text.NormalizationForm.FormD)
         .Where(c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)).ToLowerInvariant().Replace('ς', 'σ');
 
     /// <summary>Shares several videos of one owner with an account. It only adds: a video already shared keeps what was allowed before.</summary>

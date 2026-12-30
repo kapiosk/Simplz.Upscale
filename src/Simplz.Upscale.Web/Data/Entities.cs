@@ -133,6 +133,9 @@ public sealed class Video
     /// <summary>When it was filmed, as exactly as known: 1987, 1987-12 or 1987-12-25.</summary>
     public string? Taken { get; set; }
     public List<VideoTag> Tags { get; set; } = [];
+
+    /// <summary>When Claude last described this video; empty means it has not looked at it yet.</summary>
+    public DateTimeOffset? LookedAt { get; set; }
     public double Duration { get; set; }
     public int Width { get; set; }
     public int Height { get; set; }

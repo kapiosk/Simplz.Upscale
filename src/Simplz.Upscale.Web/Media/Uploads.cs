@@ -55,6 +55,7 @@ public static class Uploads
             if (video.StorageId is null && await credits.SpaceAsync(owner, ct) is var space && !space.Fits(start.Size))
                 return Results.BadRequest($"This would go over your {space.LimitGB} GB of storage. Get more or connect your own storage on the Account page, or delete something.");
             video.UploadHandle = await (await stores.OfAsync(video, ct)).BeginUploadAsync(video.OriginalPath, ct);
+            await Library.ReadTitleAsync(db, video, ct);
             db.Videos.Add(video);
             await db.SaveChangesAsync(ct);
             await change.CommitAsync(ct);

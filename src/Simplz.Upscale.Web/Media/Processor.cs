@@ -160,7 +160,7 @@ public sealed class Processor(IServiceScopeFactory scopes, Stores stores, IConfi
         }
     }
 
-    private static async Task<string> RunAsync(string program, string[] args, CancellationToken ct)
+    internal static async Task<string> RunAsync(string program, string[] args, CancellationToken ct)
     {
         var info = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) info.ArgumentList.Add(arg);

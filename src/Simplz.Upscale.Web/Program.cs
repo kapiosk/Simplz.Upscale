@@ -71,6 +71,7 @@ services.AddSingleton<Stores>();
 services.AddSingleton<SetupCode>();
 services.AddSingleton<SiteAddress>();
 services.AddSingleton<Processor>();
+services.AddSingleton<Pictures>();
 services.AddSingleton<WorkerState>();
 services.AddSingleton<Mailer>();
 services.AddSingleton<Notifier>();

@@ -66,6 +66,11 @@ Add `--owner <email>` before the file names when there are several accounts. Fil
 On a video's page, the owner can add when it was filmed (a year is enough), albums and people. The library can then be
 searched, filtered and put in order of filming. Restored versions take all of this over. Nobody else sees albums, people or dates.
 
+New videos start with what their title says: a date ("1987", "2003-06-14", "14.06.2003"), an occasion such as Christmas or a
+birthday, and any album or person you already use. For the rest, [connect Claude](#claude-mcp) and ask it to "tag my new videos":
+it looks at 16 still pictures from each one and adds albums, and dates or names it can read on the screen. Those pictures then
+go to Anthropic as part of your conversation with Claude; nothing is sent unless you ask.
+
 ## Notifications
 
 The Jobs menu shows how many results are new. On Account → Notifications, each person can also choose:
@@ -101,7 +106,7 @@ cannot stop screen recording, or a skilled person who captures the stream while 
 
 The app is an MCP server at `/mcp`. Create an access token on the Account page; it shows the command that connects
 Claude Code. A token acts as the account that made it, and is read-only unless "Allow changes" is ticked. Claude can then
-list and describe videos, start previews and restorations, follow or cancel jobs, and manage links and account shares. It cannot
+list videos, look at pictures from them and describe them, start previews and restorations, follow or cancel jobs, and manage links and account shares. It cannot
 delete videos.
 
 Claude on the web and phone need OAuth sign-in, which the app does not have yet.

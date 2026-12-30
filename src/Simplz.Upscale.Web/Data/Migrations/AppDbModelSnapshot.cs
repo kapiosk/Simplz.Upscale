@@ -16,7 +16,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228214713_PlansAlbumsBackups";
+    public override string LastMigrationId => "20261230101142_LookedAt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -611,6 +611,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("IsPreview")
                     .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset?>("LookedAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("OwnerId")
                     .IsRequired()

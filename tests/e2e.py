@@ -278,7 +278,7 @@ check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner
 check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
 check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
 tools = {t['name']: t for t in writer.rpc('tools/list')[1]['result']['tools']}
-check('MCP offers its ten tools', set(tools) == {'list_videos', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
+check('MCP offers its eleven tools', set(tools) == {'list_videos', 'look_at_video', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
 ok, found_videos = reader.tool('list_videos', search='1987')
 check('MCP finds a video by title', ok and any(v['id'] == video for v in found_videos), found_videos)
 check('MCP search treats % as text', reader.tool('list_videos', search='%') == (True, []))
@@ -309,6 +309,27 @@ ids = re.findall(r'id=([0-9a-f-]{36})&amp;handler=RemoveToken|handler=RemoveToke
 check('others cannot remove a token', len(ids) == 2 and friend.form('/account/profile?id=' + ''.join(ids[0]), 'RemoveToken')[0] == 200 and writer.rpc('tools/list')[0] == 200)
 owner.form('/account/profile?id=' + ''.join(ids[0]), 'RemoveToken')
 check('removed token stops at once', writer.rpc('tools/list')[0] == 401 and reader.rpc('tools/list')[0] == 200)
+
+# Titles and pictures for tagging
+def details(id): t = html.unescape(owner.get('/video/' + id)[1].decode()); return tuple(re.search(rf'name="{n}" value="([^"]*)"', t)[1] if re.search(rf'name="{n}" value="([^"]*)"', t) else '' for n in ('taken', 'albums', 'people'))
+def titled(name):
+    id = json.loads(owner.api('POST', '/api/uploads', {'fileName': name, 'size': 5})[1])['id']
+    result = details(id); owner.form('/video/' + id, 'Delete'); return result
+check('title gives the year', details(video)[0] == '1987', details(video))
+owner_token = Mcp(token(owner, 'Tagger', canChange='true'))
+owner_token.tool('describe_video', videoId=video, albums=['Χριστούγεννα', 'Beach'], people=['Αλέξης', 'Jo'])
+read = {'Xmas 1990.mp4': ('1990-12', 'Χριστούγεννα', ''), 'Sam 1st Bday-2.m4v': ('', 'Birthdays', ''), 'VID_20140523_1080p.mp4': ('2014-05-23', '', ''), 'Beach με Αλεξη 14.6.2003.mov': ('2003-06-14', 'Beach', ''),
+        'ΑΛΕΞΗΣ beach 1971-1975.mkv': ('1971', 'Beach', 'Αλέξης'), 'clip 1920x1080 2160p.mp4': ('', '', ''), 'Joanna 2099.mp4': ('', '', ''), 'Trip 31-02-2001.avi': ('2001', 'Travel', '')}
+said = {n: titled(n) for n in read}
+check('titles give dates, occasions and known names', said == read, said)
+answer = owner_token.rpc('tools/call', {'name': 'look_at_video', 'arguments': {'videoId': video}})[1]['result']
+picture = next((base64.b64decode(c['data']) for c in answer['content'] if c['type'] == 'image'), b'')
+open(os.path.join(folder, 'sheet.jpg'), 'wb').write(picture)
+size = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', os.path.join(folder, 'sheet.jpg')], capture_output=True, text=True).stdout.strip()
+check('Claude sees sixteen pictures and the known albums', size == '1600,1200' and len(picture) > 40000 and '0:01, 0:02' in answer['content'][0]['text'] and 'Beach' in answer['content'][0]['text'], (size, len(picture), answer['content'][0]))
+check('Claude can look closer', owner_token.rpc('tools/call', {'name': 'look_at_video', 'arguments': {'videoId': video, 'from': 8, 'to': 9}})[1]['result']['content'][1]['type'] == 'image')
+check('Claude cannot look outside the video or at others\' videos', not owner_token.tool('look_at_video', videoId=video, **{'from': 500})[0] and not foreign.tool('look_at_video', videoId=video)[0])
+check('Claude finds what it has not described', video not in [v['id'] for v in owner_token.tool('list_videos', onlyUndescribed=True)[1]] and foreign.tool('list_videos', onlyUndescribed=True) == (True, []))
 
 # Jobs page
 page_jobs = html.unescape(owner.get('/jobs')[1].decode())
