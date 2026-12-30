@@ -88,6 +88,41 @@ try
         Check($"{name}: car stays near the middle, without jumps", worst < 250 && jump < 40, (worst, jump));
     }
 
+    // The camera, with a car that passes quickly halfway and measurements that are up to a block off
+    {
+        var random = new Random(1);
+        List<double> at = [.. Enumerable.Range(-2, 21).Select(i => i * 6.0)];
+        double Car(double f) => 60 + 40 * Math.Atan((f - 51) / 12);
+        List<double> x = [.. at.Select(f => Car(f) + random.NextDouble() * 2 - 1)], wide = [.. at.Select(_ => 24.0)], middle = [.. at.Select(_ => 50.0)];
+        static double Shake(double[] v) => Math.Sqrt(Enumerable.Range(0, v.Length - 3).Average(i => Math.Pow(v[i + 3] - 3 * v[i + 2] + 3 * v[i + 1] - v[i], 2)));
+        var path = Camera.Plan(at, x, wide, middle, 102, 30, 1.7, 41, 73, null);
+        var off = path.X.Select((v, f) => Math.Abs(v - Car(f)) / path.View[f]).Max();
+        double[] straight = [.. Enumerable.Range(0, 102).Select(f => { var k = at.FindLastIndex(t => t <= f); return x[k] + (x[k + 1] - x[k]) * (f - at[k]) / 6; })];
+        Check("camera is much calmer than the measurements", Shake(path.X) < Shake(straight) / 10, (Shake(path.X), Shake(straight)));
+        Check("camera keeps the car in view", off < 0.15 && path.View.All(v => Math.Abs(v - 41) < 0.01) && path.Y.All(v => Math.Abs(v - 50) < 0.01), off);
+        x[9] += 30;
+        Check("one wrong measurement hardly matters", Camera.Plan(at, x, wide, middle, 102, 30, 1.7, 41, 73, null).X.Zip(path.X, (a, b) => Math.Abs(a - b)).Max() < 6);
+        var inside = Camera.Plan(at, [.. at.Select(f => 2.0 * f)], wide, middle, 102, 30, 1.7, 41, 73, 160);
+        Check("camera stops gently at the edge", inside.X.Zip(inside.View, (a, v) => a - v / 2 >= -1e-9 && a + v / 2 <= 160 + 1e-9).All(ok => ok) && Shake(inside.X) < 0.1, Shake(inside.X));
+    }
+
+    // Two cars that meet: a large one to the left and a small one to the right
+    {
+        var samples = Enumerable.Range(0, 80).Select(_ => new byte[60 * 200]).ToList();
+        void Drive(int from, double start, double speed, int large, int top, int bottom)
+        {
+            for (var t = from; t < 80; t++)
+            {
+                var half = (int)(large * (1 - Math.Abs(start + speed * (t - from) - 100) / 130)); // largest in the middle
+                for (var c = (int)(start + speed * (t - from)) - half; c <= start + speed * (t - from) + half; c++)
+                    if (c is >= 0 and < 200) for (var r = top; r < bottom; r++) samples[t][r * 200 + c] = 1;
+            }
+        }
+        Drive(10, 195, -8, 14, 10, 45); Drive(18, 5, 6, 9, 20, 30);
+        var met = new Motion(60, 200, 5, samples).FindCars(new Road(0, 60, 0, 200), 50, 40);
+        Check("two cars that meet are both found", met.Count == 2 && met.Any(s => s.Places[^1].X < 40) && met.Any(s => s.Places[^1].X > 150), string.Join(", ", met.Select(s => (s.Peak, s.Places[0].X, s.Places[^1].X))));
+    }
+
     // Plates and cards, with made-up boxes: found on frames 10 to 29, but not on 15 to 17
     var frames = new List<byte[]>();
     var found = new List<List<Box>>();

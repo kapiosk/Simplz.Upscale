@@ -102,44 +102,63 @@ public sealed class Motion(int rows, int columns, double rate, List<byte[]> samp
             for (var c = 0; c < width; c++)
                 for (var r = road.Top; r < road.Bottom; r++) if (this[t, r, road.Left + c]) counts[t, c]++;
 
-        var shots = new List<CarShot>();
-        foreach (var group in Groups(counts, Count, width))
+        // Cars that meet look like one movement, in which only the larger is found. So look again at what the finds leave over.
+        var shots = Look();
+        for (var i = 0; i < 3; i++)
         {
-            if (group.Count < 15 || group.Max(g => g.C) - group.Min(g => g.C) < minTravel) continue;
-            int t0 = group.Min(g => g.T), t1 = group.Max(g => g.T);
-            var size = new double[t1 - t0 + 1];
-            foreach (var (t, c) in group) size[t - t0] += counts[t, c];
-            var smooth = size.Select((_, i) => ((i > 0 ? size[i - 1] : 0) + size[i] + (i + 1 < size.Length ? size[i + 1] : 0)) / 3).ToArray();
-
-            var peaks = new List<int>();
-            foreach (var j in Enumerable.Range(0, smooth.Length).OrderByDescending(j => smooth[j]))
-            {
-                if (smooth[j] < 0.35 * smooth.Max()) break;
-                if (peaks.Any(p => Math.Abs(p - j) < 8)) continue;
-                if (j == 0 || j == smooth.Length - 1 || (smooth[j] >= smooth[j - 1] && smooth[j] >= smooth[j + 1])) peaks.Add(j);
-            }
-            var mine = new List<CarShot>();
-            foreach (var peak in peaks.Select(j => t0 + j)) // largest first
-            {
-                if (BlobAt(peak, null) is not { } big) continue;
-                var places = new List<Place> { big };
-                foreach (var way in (int[])[-1, 1])
-                {
-                    var near = big.X;
-                    var missed = 0;
-                    for (var t = peak + way; missed < 4 && Math.Abs(t - peak) <= 20 && t >= 0 && t < Count; t += way)
-                    {
-                        if (BlobAt(t, near) is { } next) { places.Add(next); near = next.X; missed = 0; }
-                        else missed++;
-                    }
-                }
-                // A car that hardly changes in size has several peaks; its track is then the same one.
-                if (mine.Any(m => SameCar(m.Places, places))) continue;
-                mine.Add(new CarShot { Peak = peak / rate, Places = [.. places.OrderBy(p => p.At)] });
-            }
-            shots.AddRange(mine.OrderBy(m => m.Peak));
+            foreach (var place in shots.SelectMany(s => s.Places))
+                for (var c = Math.Max(0, place.Left - road.Left - 2); c <= Math.Min(width - 1, place.Right - road.Left + 2); c++) counts[(int)place.At, c] = 0;
+            var more = Look().Where(s => !shots.Any(before => GoesOn(before.Places, s.Places))).ToList();
+            if (more.Count == 0) break;
+            shots.AddRange(more);
         }
-        return shots;
+        return [.. shots.OrderBy(s => s.Peak)];
+
+        // The part of a long pass that lies outside a track found before is not another car. One that drives the other way is.
+        bool GoesOn(List<Place> a, List<Place> b) => (a[^1].X > a[0].X) == (b[^1].X > b[0].X) && (Meet(a[^1], b[0]) || Meet(b[^1], a[0]));
+        bool Meet(Place end, Place next) => Math.Abs(next.At - end.At) <= 5 && Math.Abs(next.X - end.X) <= maxJump;
+
+        List<CarShot> Look()
+        {
+            var shots = new List<CarShot>();
+            foreach (var group in Groups(counts, Count, width))
+            {
+                if (group.Count < 15 || group.Max(g => g.C) - group.Min(g => g.C) < minTravel) continue;
+                int t0 = group.Min(g => g.T), t1 = group.Max(g => g.T);
+                var size = new double[t1 - t0 + 1];
+                foreach (var (t, c) in group) size[t - t0] += counts[t, c];
+                var smooth = size.Select((_, i) => ((i > 0 ? size[i - 1] : 0) + size[i] + (i + 1 < size.Length ? size[i + 1] : 0)) / 3).ToArray();
+
+                var peaks = new List<int>();
+                foreach (var j in Enumerable.Range(0, smooth.Length).OrderByDescending(j => smooth[j]))
+                {
+                    if (smooth[j] < 0.35 * smooth.Max()) break;
+                    if (peaks.Any(p => Math.Abs(p - j) < 8)) continue;
+                    if (j == 0 || j == smooth.Length - 1 || (smooth[j] >= smooth[j - 1] && smooth[j] >= smooth[j + 1])) peaks.Add(j);
+                }
+                var mine = new List<CarShot>();
+                foreach (var peak in peaks.Select(j => t0 + j)) // largest first
+                {
+                    if (BlobAt(peak, null) is not { } big) continue;
+                    var places = new List<Place> { big };
+                    foreach (var way in (int[])[-1, 1])
+                    {
+                        var near = big.X;
+                        var missed = 0;
+                        for (var t = peak + way; missed < 4 && Math.Abs(t - peak) <= 20 && t >= 0 && t < Count; t += way)
+                        {
+                            if (BlobAt(t, near) is { } next) { places.Add(next); near = next.X; missed = 0; }
+                            else missed++;
+                        }
+                    }
+                    // A car that hardly changes in size has several peaks; its track is then the same one.
+                    if (mine.Any(m => SameCar(m.Places, places))) continue;
+                    mine.Add(new CarShot { Peak = peak / rate, Places = [.. places.OrderBy(p => p.At)] });
+                }
+                shots.AddRange(mine.OrderBy(m => m.Peak));
+            }
+            return shots;
+        }
 
         static bool SameCar(List<Place> a, List<Place> b)
         {
@@ -160,7 +179,7 @@ public sealed class Motion(int rows, int columns, double rate, List<byte[]> samp
                     int top = int.MaxValue, bottom = -1, total = 0;
                     for (var r = road.Top; r < road.Bottom; r++)
                         for (var k = start; k <= last; k++)
-                            if (this[t, r, road.Left + k]) { top = Math.Min(top, r); bottom = Math.Max(bottom, r); total++; }
+                            if (counts[t, k] > 0 && this[t, r, road.Left + k]) { top = Math.Min(top, r); bottom = Math.Max(bottom, r); total++; }
                     var x = (start + last) / 2.0 + road.Left;
                     var key = near is { } n ? Math.Abs(x - n) : -total;
                     if (key < bestKey) (bestKey, best) = (key, new Place(t, x, start + road.Left, last + road.Left, top, bottom));
