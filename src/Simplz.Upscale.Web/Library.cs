@@ -114,6 +114,24 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
     private static string Plain(string text) => string.Concat(text.Trim().Normalize(System.Text.NormalizationForm.FormD)
         .Where(c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)).ToLowerInvariant().Replace('ς', 'σ');
 
+    /// <summary>Shares several videos of one owner with an account. It only adds: a video already shared keeps what was allowed before.</summary>
+    public async Task<string> ShareSeveralAsync(string ownerId, Guid[] ids, string? email, bool download)
+    {
+        var user = await users.FindByEmailAsync(email ?? "") ?? throw new RuleException("Nobody here uses that email. Invite them first on the People page.");
+        if (user.Id == ownerId) throw new RuleException("That is your own account.");
+        var videos = await db.Videos.Where(v => ids.Contains(v.Id) && v.OwnerId == ownerId && !v.IsPreview).Include(v => v.Grants.Where(g => g.UserId == user.Id)).ToListAsync();
+        if (videos.Count == 0) throw new RuleException("Tick at least one video to share.");
+        var already = 0;
+        foreach (var video in videos)
+        {
+            if (video.Grants is [var grant]) { already++; grant.AllowDownload |= download; }
+            else db.Grants.Add(new VideoGrant { VideoId = video.Id, UserId = user.Id, AllowDownload = download });
+        }
+        await db.SaveChangesAsync();
+        return $"{user.DisplayName} can now watch {(videos.Count == 1 ? "1 video" : $"{videos.Count} videos")} you ticked{(download ? ", and download them" : "")}." +
+            (already == 0 ? "" : $" {already} of them {(already == 1 ? "was" : "were")} already shared.");
+    }
+
     public async Task ShareWithAsync(Video video, string? email, bool download)
     {
         var user = await users.FindByEmailAsync(email ?? "") ?? throw new RuleException("Nobody here uses that email. Invite them first on the People page.");

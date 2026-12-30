@@ -6,7 +6,7 @@ using Simplz.Upscale.Web.Media;
 
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed class IndexModel(AppDb db, Access access) : PageModel
+public sealed class IndexModel(AppDb db, Access access, Library library) : PageModel
 {
     public sealed record Card(Video Video, string Ticket, string Note);
 
@@ -17,10 +17,30 @@ public sealed class IndexModel(AppDb db, Access access) : PageModel
     [BindProperty(SupportsGet = true)] public string? Album { get; set; }
     [BindProperty(SupportsGet = true)] public string? Person { get; set; }
     [BindProperty(SupportsGet = true)] public string? Sort { get; set; }
+    /// <summary>Ticking several videos to share them together.</summary>
+    [BindProperty(SupportsGet = true)] public bool Select { get; set; }
+    [TempData] public string? Message { get; set; }
     public List<string> Albums { get; private set; } = [];
     public List<string> People { get; private set; } = [];
     public bool IsEmpty { get; private set; }
     public bool IsFiltered => !string.IsNullOrWhiteSpace(Q) || !string.IsNullOrEmpty(Album) || !string.IsNullOrEmpty(Person);
+
+    /// <summary>This page with the same search, with or without ticking.</summary>
+    public string Here(bool select) => Url.Page("/Index", new { q = Q, album = Album, person = Person, sort = Sort, select = select ? "true" : null })!;
+
+    /// <summary>Suggestions while typing whom to share with.</summary>
+    public async Task<IActionResult> OnGetPeopleAsync(string? q)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return new JsonResult((await library.FindPeopleAsync(Access.UserId(User), q, 8)).Select(u => new { name = u.DisplayName, email = u.Email }));
+    }
+
+    public async Task<IActionResult> OnPostShareAsync(Guid[] ids, string? email, bool download)
+    {
+        try { Message = await library.ShareSeveralAsync(Access.UserId(User), ids, email, download); }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return Redirect("/");
+    }
 
     public async Task OnGetAsync()
     {

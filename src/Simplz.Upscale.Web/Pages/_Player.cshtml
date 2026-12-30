@@ -3,6 +3,12 @@
 @if (!Address.CanStream(Context.Request))
 {
     <div class="player"><img src="/media/@Model.Ticket/poster.jpg" alt=""></div>
+    if (Address.PlayAt(Context.Request) is { } there)
+    {
+        <p><a class="button" href="@there">Watch this video</a></p>
+        <p role="status">It plays at another address of this site, where you may have to sign in again.@(Model.Download ? " You can also download it here." : "")</p>
+        return;
+    }
     <p role="status">Videos cannot be played at this internet address for now.@(Model.Download ? " You can download this one and watch it on your device." : "")</p>
     return;
 }

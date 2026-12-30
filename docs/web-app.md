@@ -115,7 +115,10 @@ Claude on the web and phone need OAuth sign-in, which the app does not have yet.
   can reach it around the proxy can get past the limit on sign-in tries per address (accounts still lock after eight).
 - **Cloudflare:** check its terms before sending much video through it. `VIDEO_OVER_CLOUDFLARE=false` stops playing for
   visitors who come that way, including through share links. Downloads still go through it, for those allowed to download,
-  and videos still play at addresses that do not pass through Cloudflare.
+  and videos still play at addresses that do not pass through Cloudflare. Set `PUBLIC_URL` to such an address, and the
+  pages people open through Cloudflare lead there with a "Watch this video" button.
+- **Tailscale Funnel:** `tailscale funnel --bg 8490` gives the app a public HTTPS address without Cloudflare. It only answers
+  to its own `ts.net` name, so a domain of yours cannot point to it; let your domain redirect there instead.
 
 ## Backups
 

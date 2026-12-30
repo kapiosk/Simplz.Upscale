@@ -159,14 +159,14 @@ down = link(label='Download', download='true')
 _, text, t2 = open_link(stranger, down)
 check('download link delivers the original', stranger.get(f'/media/{t2}/download')[1] == data)
 
-cloud = {'Cf-Ray': 'test'}  # Cloudflare adds this to every request it passes on
+cloud = {'Cf-Ray': 'test', 'X-Forwarded-Proto': 'https'}  # Cloudflare adds this to every request it passes on
 files = ('index.m3u8', 'key', 'seg_00000.ts', 'download')
 through = [stranger.get(f'/media/{t2}/{f}', **cloud)[0] for f in files]
 text = stranger.get('/s/' + down, **cloud)[1].decode(); mine = owner.get(page, **cloud)[1].decode()
 if OWN:
     check('nothing plays through Cloudflare, but downloads work', through == [403] * 3 + [200] and stranger.get(f'/media/{t2}/download', **cloud)[1] == data, through)
     check('view-only download is refused there too', stranger.get(f'/media/{t}/download', **cloud)[0] == 404)
-    check('pages say so instead of showing a player', all('cannot be played' in x and 'You can download' in x and '<video' not in x and '/download"' in x for x in (text, mine)))
+    check('pages lead to where it plays instead of showing a player', f'href="https://videos.example.com/s/{down}"' in text and f'href="https://videos.example.com{page}"' in mine and all('also download it here' in x and '<video' not in x and '/download"' in x for x in (text, mine)))
     check('pictures still show there', stranger.get(re.search(r'/media/[^"]+poster.jpg', text)[0], **cloud)[0] == 200)
     check('playing elsewhere is not affected', playable(stranger, t2))
 else: check('video goes through Cloudflare unless turned off', through[:2] == [200, 200] and through[3] == 200 and '<video' in text, through)
@@ -194,6 +194,22 @@ check('shared account sees no owner controls', b'Delete this video' not in text)
 token = re.search(rb'__RequestVerificationToken" type="hidden" value="([^"]+)', friend.get('/')[1])[1].decode()
 check('shared account cannot delete', friend.go('POST', page + '?handler=Delete', urllib.parse.urlencode({'__RequestVerificationToken': token}).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})[0] == 404)
 check('it appears in their library', b'Shared with you' in friend.get('/')[1])
+
+# Sharing several at once
+select = owner.get('/?select=true')[1].decode(); several = re.findall(r'name="ids" value="([0-9a-f-]{36})"', select)
+check('several videos can be ticked', video in several and len(several) >= 2, several)
+check('sharing several suggests people', people(owner, 'fri', '/') == ['friend@example.com'] and people(friend, 'zzz', '/') == [])
+def share(who, email, ids, **more):
+    token = re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', who.get('/')[1].decode())[1]
+    body = urllib.parse.urlencode([('__RequestVerificationToken', token), ('email', email), *more.items(), *(('ids', i) for i in ids)]).encode()
+    return html.unescape(who.go('POST', '/?handler=Share', body, {'Content-Type': 'application/x-www-form-urlencoded'})[1].decode())
+owner.form(page, 'Grant', email='friend@example.com', download='true')
+text = share(owner, 'friend@example.com', several)
+check('several videos are shared together', f'can now watch {len(several)} videos' in text and '1 of them was already shared' in text and all(friend.get('/video/' + i)[0] == 200 for i in several), text[-1500:])
+check('sharing several takes nothing away', b'/download"' in friend.get(page)[1])
+check('sharing several needs a video and a known person', 'Tick at least one' in share(owner, 'friend@example.com', []) and 'Nobody here' in share(owner, 'no@example.com', several))
+check('others cannot share your videos', 'Tick at least one' in share(friend, 'owner@example.com', several))
+owner.form(page, 'Grant', email='friend@example.com')
 
 # Restoration jobs, with this script playing the worker
 class Worker(Browser):
@@ -561,6 +577,8 @@ if OWN:
     check('shared addresses use the public address', shown == 'https://videos.example.com', shown)
     r = visit(Host='videos.example.com', X_Forwarded_Proto='http')
     check('public address without HTTPS leads to HTTPS', r.status == 307 and r.getheader('Location') == 'https://videos.example.com/account/login?a=1', r.getheader('Location'))
+    r = visit(Host='other.example.com', X_Forwarded_Proto='http', Cf_Ray='test')
+    check('Cloudflare visitors get HTTPS at the address they used', r.status == 307 and r.getheader('Location') == 'https://other.example.com/account/login?a=1', r.getheader('Location'))
     r = visit(Host='videos.example.com', X_Forwarded_Proto='https')
     check('public address with HTTPS opens, with secure cookies', r.status == 200 and 'secure' in (r.getheader('Set-Cookie') or '').lower(), r.getheader('Set-Cookie'))
     check('home address still opens', visit().status == 200)

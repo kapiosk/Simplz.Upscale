@@ -1,8 +1,18 @@
 @model List<IndexModel.Card>
-<ul class="grid">
+<ul class="grid@(ViewData["Select"] is true ? " picking" : "")">
     @foreach (var card in Model)
     {
         <li>
+            @if (ViewData["Select"] is true)
+            {
+                <label class="pick">
+                    <input type="checkbox" name="ids" value="@card.Video.Id" form="share-several">
+                    <span class="thumb">@if (card.Video.Status == VideoStatus.Ready) { <img src="/media/@card.Ticket/poster.jpg" alt="" loading="lazy"> }</span>
+                    <strong>@card.Video.Title</strong>
+                    <small>@card.Note</small>
+                </label>
+                continue;
+            }
             <a href="/video/@card.Video.Id">
                 <div class="thumb">
                     @if (card.Video.Status == VideoStatus.Ready)

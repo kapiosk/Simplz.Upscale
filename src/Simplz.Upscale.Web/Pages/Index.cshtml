@@ -3,9 +3,17 @@
 @{ ViewData["Title"] = "Library"; }
 <div class="heading">
     <h1>Your videos</h1>
-    <label class="button" for="files">Upload videos</label>
+    @if (Model.Select) { <a class="button secondary" href="@Model.Here(false)">Cancel</a> }
+    else
+    {
+        <div class="row">
+            @if (Model.Mine.Count > 0) { <a class="button secondary" href="@Model.Here(true)">Share several</a> }
+            <label class="button" for="files">Upload videos</label>
+        </div>
+    }
     <input id="files" class="visually-hidden" type="file" multiple accept="video/*,.mkv,.m4v,.avi,.mpg,.mpeg,.mts">
 </div>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 <div id="uploads" aria-live="polite"></div>
 @if (!Model.IsEmpty)
 {
@@ -25,6 +33,7 @@
             <option value="newest" selected="@(Model.Sort == "newest")">Newest film first</option>
             <option value="title" selected="@(Model.Sort == "title")">By title</option>
         </select>
+        @if (Model.Select) { <input type="hidden" name="select" value="true"> }
         <button class="secondary">Search</button>
         @if (Model.IsFiltered) { <a href="/">Show all</a> }
     </form>
@@ -37,10 +46,31 @@ else if (Model.Mine.Count == 0)
 {
     <p class="empty">No videos yet. Upload one to get started. Only you can see it until you share it.</p>
 }
-<partial name="_Grid" model="Model.Mine" />
-@if (Model.Shared.Count > 0)
+@if (Model.Select && Model.Mine.Count > 0)
+{
+    <form id="share-several" method="post" asp-page-handler="Share" class="share stack">
+        <p>Choose who may watch, then tick the videos below.</p>
+        <label class="check" data-all hidden><input type="checkbox"> <span>Tick all @Model.Mine.Count</span></label>
+        <div class="suggest">
+            <label>Their name or email <input name="email" type="email" required autocomplete="off" role="combobox" aria-autocomplete="list"
+                aria-expanded="false" aria-controls="people" data-people="/?handler=People&q="></label>
+            <ul id="people" role="listbox" aria-label="People" hidden></ul>
+        </div>
+        <label class="check"><input type="checkbox" name="download" value="true"> Allow downloading</label>
+    </form>
+}
+<partial name="_Grid" model="Model.Mine" view-data='new ViewDataDictionary(ViewData) { ["Select"] = Model.Select }' />
+@if (Model.Select && Model.Mine.Count > 0) { <div class="finish"><button form="share-several">Share</button></div> }
+@if (Model.Shared.Count > 0 && !Model.Select)
 {
     <h2>Shared with you</h2>
     <partial name="_Grid" model="Model.Shared" />
 }
-@section Scripts { <script src="/upload.js" asp-append-version="true" defer></script> }
+@section Scripts {
+    <script src="/upload.js" asp-append-version="true" defer></script>
+    @if (Model.Select)
+    {
+        <script src="/people.js" asp-append-version="true" defer></script>
+        <script src="/select.js" asp-append-version="true" defer></script>
+    }
+}

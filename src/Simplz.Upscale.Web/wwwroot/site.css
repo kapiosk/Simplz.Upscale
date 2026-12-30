@@ -91,3 +91,9 @@ pre { font-size: 1rem; line-height: 1.7; margin: 8px 0 0; }
 .suggest li small { display: block; color: var(--soft); }
 .suggest li:hover, .suggest li[aria-selected=true] { background: var(--bg); }
 .suggest li[aria-selected=true] { outline: 2px solid var(--main); outline-offset: -2px; }
+.pick { position: relative; font-weight: 400; cursor: pointer; }
+.pick input { position: absolute; z-index: 1; top: 10px; left: 10px; width: 26px; height: 26px; margin: 0; accent-color: var(--main); }
+.pick:has(:checked) .thumb { outline: 3px solid var(--main); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+.picking { gap: 16px 14px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.finish { position: sticky; z-index: 2; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); }

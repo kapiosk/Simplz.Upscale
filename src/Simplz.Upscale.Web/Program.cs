@@ -114,7 +114,7 @@ var address = app.Services.GetRequiredService<SiteAddress>();
 app.Use((http, next) =>
 {
     if (!address.ShouldBeHttps(http.Request)) return next(http);
-    http.Response.Redirect(address.For(http.Request) + http.Request.PathBase + http.Request.Path + http.Request.QueryString, permanent: false, preserveMethod: true);
+    http.Response.Redirect($"https://{http.Request.Host}" + http.Request.PathBase + http.Request.Path + http.Request.QueryString, permanent: false, preserveMethod: true);
     return Task.CompletedTask;
 });
 

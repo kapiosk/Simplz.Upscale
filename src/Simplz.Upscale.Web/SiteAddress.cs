@@ -19,7 +19,12 @@ public sealed class SiteAddress
     /// <summary>False when videos may not be played through Cloudflare (downloads still may) and this visitor comes that way. Cloudflare adds Cf-Ray itself, so visitors cannot leave it out.</summary>
     public bool CanStream(HttpRequest request) => _overCloudflare || !request.Headers.ContainsKey("Cf-Ray");
 
-    /// <summary>True for a visitor who came to the public address without its encryption.</summary>
+    /// <summary>The same page at the public address, for a visitor who came through Cloudflare and cannot play videos there.</summary>
+    public string? PlayAt(HttpRequest request) => CanStream(request) || _public is null || IsPublic(request) ? null : For(request) + request.Path;
+
+    private bool IsPublic(HttpRequest request) => string.Equals(request.Host.Host, _public?.Host, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for a visitor who came to the public address, or through Cloudflare, without encryption.</summary>
     public bool ShouldBeHttps(HttpRequest request) =>
-        _public?.Scheme == "https" && !request.IsHttps && string.Equals(request.Host.Host, _public.Host, StringComparison.OrdinalIgnoreCase);
+        _public?.Scheme == "https" && !request.IsHttps && (IsPublic(request) || request.Headers.ContainsKey("Cf-Ray"));
 }
