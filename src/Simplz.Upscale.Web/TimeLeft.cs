@@ -7,8 +7,11 @@ public static class TimeLeft
 {
     public static string? Of(EditJob job) => job.Status == RestoreStatus.Running ? Text(job.Percent, job.Seconds) : null;
 
-    /// <summary>A worker that has been silent for a while is off or away, so nobody knows when it ends.</summary>
-    public static string? Of(RestoreJob job) => job.Status == RestoreStatus.Running && job.LastSeen > DateTimeOffset.UtcNow.AddMinutes(-2) ? Text(job.Percent, job.Seconds) : null;
+    /// <summary>
+    /// A worker that has been silent for a while is off or away, so nobody knows when it ends. Once it has finished a
+    /// piece it says itself how long the rest takes, which is the better guess, so there is no second one then.
+    /// </summary>
+    public static string? Of(RestoreJob job) => job.Status == RestoreStatus.Running && !job.Stage.EndsWith(" left") && job.LastSeen > DateTimeOffset.UtcNow.AddMinutes(-2) ? Text(job.Percent, job.Seconds) : null;
 
     public static string? Text(int percent, double seconds)
     {

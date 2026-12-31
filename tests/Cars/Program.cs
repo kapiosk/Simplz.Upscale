@@ -2,6 +2,7 @@
 // Usage: dotnet run --project tests/Cars
 using Simplz.Upscale.Web;
 using Simplz.Upscale.Web.Cars;
+using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 
 const int W = 1920, H = 1080;
@@ -126,6 +127,8 @@ try
 
     // Time left
     Check("time left waits for a fair guess", TimeLeft.Text(2, 60) is null && TimeLeft.Text(50, 4) is null && TimeLeft.Text(100, 60) is null);
+    RestoreJob Running(string stage) => new() { Status = RestoreStatus.Running, LastSeen = DateTimeOffset.UtcNow, Percent = 25, Seconds = 300, Stage = stage };
+    Check("time left is said once", TimeLeft.Of(Running("Improving part 3 of 9 · about 1.9 hours left")) is null && TimeLeft.Of(Running("Improving part 1 of 9")) == "about 15 min left");
     Check("time left in words", (TimeLeft.Text(90, 100), TimeLeft.Text(25, 300), TimeLeft.Text(10, 1000), TimeLeft.Text(50, 3600)) is
         ("less than a minute left", "about 15 min left", "about 2 h 30 min left", "about 1 h left"), (TimeLeft.Text(90, 100), TimeLeft.Text(25, 300), TimeLeft.Text(10, 1000), TimeLeft.Text(50, 3600)));
 
