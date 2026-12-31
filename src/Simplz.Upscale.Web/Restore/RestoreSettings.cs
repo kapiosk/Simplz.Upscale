@@ -27,10 +27,13 @@ public sealed record RestoreSettings
     /// <summary>Look for a fine vertical stripe pattern, as some tape copies have, and remove it.</summary>
     public bool Stripes { get; init; }
 
-    /// <summary>The oldest worker program that knows every setting used here.</summary>
-    public int WorkerVersion => Clarity > 0 || Stripes ? 2 : 1;
+    /// <summary>Even out brightness that pulses, where it does.</summary>
+    public bool Steady { get; init; }
 
-    public static readonly RestoreSettings Tape = new() { Colour = 35, Clarity = 90, Noise = 2, Sound = 1, Stripes = true };
+    /// <summary>The oldest worker program that knows every setting used here.</summary>
+    public int WorkerVersion => Steady ? 3 : Clarity > 0 || Stripes ? 2 : 1;
+
+    public static readonly RestoreSettings Tape = new() { Colour = 35, Clarity = 90, Noise = 2, Sound = 1, Stripes = true, Steady = true };
     public static readonly RestoreSettings Film = new() { Colour = 85, Clarity = 100, Noise = 2 };
     public static readonly RestoreSettings UpscaleOnly = new();
 
@@ -45,6 +48,6 @@ public sealed record RestoreSettings
     [
         Clarity > 0 ? $"clearer {Clarity}%" : null, Colour > 0 ? $"colour {Colour}%" : null, Brighten > 0 ? $"brighter {Brighten}%" : null, Saturation != 100 ? $"saturation {Saturation}%" : null,
         $"noise {NoiseNames[Noise]}", $"AI detail {Detail}%",
-        Stripes ? "stripes removed" : null, Sound > 0 ? "sound cleaned" : null, Left + Top + Right + Bottom > 0 ? "edges trimmed" : null
+        Stripes ? "stripes removed" : null, Steady ? "steady brightness" : null, Sound > 0 ? "sound cleaned" : null, Left + Top + Right + Bottom > 0 ? "edges trimmed" : null
     ]).Where(p => p is not null));
 }

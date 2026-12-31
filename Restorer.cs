@@ -13,9 +13,10 @@ namespace Simplz.Upscale;
 /// <param name="StripeFrequency">Optional. Cycles per pixel of a vertical stripe pattern to remove.</param>
 /// <param name="Clarity">Opens dark areas, uses the full range from black to white, tames strong tints and adds local contrast, 0 to 1.</param>
 /// <param name="FindStripes">Looks for a fine vertical stripe pattern and removes it when there is one.</param>
+/// <param name="Steady">Evens out brightness that pulses, where it does.</param>
 /// <param name="SoundNoiseReduction">Optional. Cleans the sound with this much hiss reduction in dB; without it the sound is copied.</param>
 public sealed record Restoration(string Denoise, double Balance, double Lift = 0, double Saturation = 1,
-    string? Crop = null, double? StripeFrequency = null, int? SoundNoiseReduction = null, double Clarity = 0, bool FindStripes = false);
+    string? Crop = null, double? StripeFrequency = null, int? SoundNoiseReduction = null, double Clarity = 0, bool FindStripes = false, bool Steady = false);
 
 /// <summary>Black and white point per colour, midtone bend per colour, and how far dark areas are opened up.</summary>
 public sealed record Tone(double[] Low, double[] High, double[] Gamma, double Lift)
@@ -106,9 +107,9 @@ public static class Restorer
     /// Finds the scenes and writes one colour table per scene. Each table bends only the midtones of
     /// red, green and blue, so black, white and burned-in subtitles stay as they are.
     /// </summary>
-    public static string WriteSceneColours(string source, IEnumerable<string> seek, string rate, Restoration r, string work)
+    public static string WriteSceneColours(string source, IEnumerable<string> seek, string rate, Restoration r, string steady, string work)
     {
-        var frames = Measure(source, seek, rate, r);
+        var frames = Measure(source, seek, rate, r, steady, work);
         var scenes = FindScenes(frames, ParseRate(rate), r);
 
         var filter = new StringBuilder(r.Clarity > 0 ? "format=gbrp10" : "format=gbrp") /* finer steps, as dark areas are stretched */;
@@ -129,11 +130,11 @@ public static class Restorer
 
     private sealed record FrameStats(double[] LogSum, int Count, float[] Histogram, double Flatness, byte[] Sample);
 
-    private static List<FrameStats> Measure(string source, IEnumerable<string> seek, string rate, Restoration r)
+    private static List<FrameStats> Measure(string source, IEnumerable<string> seek, string rate, Restoration r, string steady, string work)
     {
-        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = work };
         foreach (var a in (string[])["-v", "error", .. seek, "-map", "0:v:0", "-vf",
-            $"fps={rate}:start_time=0,{GeometryFilters(r)}scale={W}:{H}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            $"fps={rate}:start_time=0,{GeometryFilters(r)}{steady}scale={W}:{H}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
             info.ArgumentList.Add(a);
 
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start ffmpeg");
@@ -360,7 +361,7 @@ public static class Restorer
         return $"convolution=0m='{string.Join(' ', taps)}':0rdiv=0.0001:0mode=row:1m='{keep}':2m='{keep}'";
     }
 
-    private static double ParseRate(string rate)
+    public static double ParseRate(string rate)
     {
         var parts = rate.Split('/');
         return double.Parse(parts[0]) / (parts.Length > 1 ? double.Parse(parts[1]) : 1);

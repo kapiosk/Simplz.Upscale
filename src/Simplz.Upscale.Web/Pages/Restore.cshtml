@@ -26,6 +26,8 @@
                     <select name="Settings.Noise">@foreach (var (n, i) in new[] { "Light", "Medium", "Strong", "Very strong" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Noise == i)">@n</option> }</select></label>
                 <label>Fine vertical stripes
                     <select name="Settings.Stripes"><option value="false" selected="@(!s.Stripes)">Leave as they are</option><option value="true" selected="@(s.Stripes)">Remove if found</option></select></label>
+                <label>Pulsing brightness
+                    <select name="Settings.Steady"><option value="false" selected="@(!s.Steady)">Leave as it is</option><option value="true" selected="@(s.Steady)">Even out if found</option></select></label>
                 <label>Sound
                     <select name="Settings.Sound">@foreach (var (n, i) in new[] { "Leave as it is", "Light clean-up", "Strong clean-up" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Sound == i)">@n</option> }</select></label>
                 <div>

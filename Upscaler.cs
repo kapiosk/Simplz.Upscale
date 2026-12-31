@@ -88,8 +88,9 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
         {
             if (r.FindStripes && r.StripeFrequency is null)
                 r = r with { StripeFrequency = Restorer.FindStripes(source, info with { Width = _original.Width, Height = _original.Height }, r, options.Start, options.Duration) };
-            clean = $"{Restorer.GeometryFilters(r)}deblock=filter=weak:block=8,{Restorer.RepairFilters(r)}," +
-                    Restorer.WriteSceneColours(source, input, info.FrameRate, r, work);
+            var steady = r.Steady ? Pulse.WriteSteps(source, input, info.FrameRate, Restorer.ParseRate(info.FrameRate), Restorer.GeometryFilters(r), work) : "";
+            clean = $"{Restorer.GeometryFilters(r)}{steady}deblock=filter=weak:block=8,{Restorer.RepairFilters(r)}," +
+                    Restorer.WriteSceneColours(source, input, info.FrameRate, r, steady, work);
         }
 
         // Hundreds of scenes make a long filter, so it goes in a file rather than on the command line.

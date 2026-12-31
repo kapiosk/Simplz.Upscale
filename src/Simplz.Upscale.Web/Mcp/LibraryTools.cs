@@ -124,6 +124,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         [Description("Sound: 0 leave as it is, 1 light clean-up, 2 strong clean-up")] int? sound = null,
         [Description("Clearer picture, 0 to 100: opens dark areas, stretches contrast and tames strong tints, scene by scene")] int? clarity = null,
         [Description("Look for a fine vertical stripe pattern, as some tape copies have, and remove it")] bool? removeStripes = null,
+        [Description("Even out brightness that swings up and down quickly, as some tape copies do; other parts stay as they are")] bool? steadyBrightness = null,
         [Description("Trim damaged edges: pixels of the original to cut off at the left")] int trimLeft = 0,
         [Description("Pixels to cut off at the top")] int trimTop = 0,
         [Description("Pixels to cut off at the right")] int trimRight = 0,
@@ -136,7 +137,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         {
             Colour = colour ?? start.Colour, Brighten = brighten ?? start.Brighten, Saturation = saturation ?? start.Saturation,
             Noise = noise ?? start.Noise, Detail = detail ?? start.Detail, Sound = sound ?? start.Sound,
-            Clarity = clarity ?? start.Clarity, Stripes = removeStripes ?? start.Stripes, Left = trimLeft, Top = trimTop, Right = trimRight, Bottom = trimBottom
+            Clarity = clarity ?? start.Clarity, Stripes = removeStripes ?? start.Stripes, Steady = steadyBrightness ?? start.Steady, Left = trimLeft, Top = trimTop, Right = trimRight, Bottom = trimBottom
         };
         return Describe(await Try(() => library.AddJobAsync(video, settings, preview ? previewStart : null)));
     }
