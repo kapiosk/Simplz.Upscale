@@ -11,7 +11,7 @@ ranges.forEach(input => { label(input); input.addEventListener('input', () => la
 for (const preset of form.querySelectorAll('[data-values]')) preset.addEventListener('change', () => {
     const values = JSON.parse(preset.dataset.values);
     // Trimmed edges belong to this video, not to a preset.
-    for (const name of ['Colour', 'Brighten', 'Saturation', 'Detail', 'Noise', 'Sound']) field(name).value = values[name];
+    for (const name of ['Clarity', 'Stripes', 'Colour', 'Brighten', 'Saturation', 'Detail', 'Noise', 'Sound']) field(name).value = values[name];
     ranges.forEach(label);
 });
 form.querySelector('details').addEventListener('input', () => form.querySelectorAll('[data-values]').forEach(p => p.checked = false));

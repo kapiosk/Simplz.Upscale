@@ -13,6 +13,9 @@ public sealed class WorkerState
 {
     public DateTimeOffset LastSeen { get; set; }
     public bool PreviewsOnly { get; set; }
+
+    /// <summary>A job waits for a newer worker program, because this one would silently leave out some of its settings.</summary>
+    public bool IsOutdated { get; set; }
     public bool IsConnected => DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromSeconds(60);
 }
 
@@ -26,7 +29,7 @@ public static class WorkerApi
     private static readonly TimeSpan Lost = TimeSpan.FromMinutes(5);
 
     /// <summary>Unfinished: jobs this worker began and is not working on now, for example after its computer restarted.</summary>
-    public sealed record Ask(bool PreviewsOnly, Guid[]? Unfinished = null);
+    public sealed record Ask(bool PreviewsOnly, Guid[]? Unfinished = null, int Version = 1);
     public sealed record Work(Guid Id, long Size, int Width, int Height, RestoreSettings Settings, double? Start, double? Duration);
     public sealed record Progress(int Percent, string Stage);
     public sealed record ResultStart(long Size);
@@ -66,17 +69,25 @@ public static class WorkerApi
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Queued), ct);
 
         var stopped = new HashSet<string>();
+        var tooNew = new HashSet<Guid>();
+        state.IsOutdated = false;
         while (true)
         {
             // Previews first: someone is waiting for them. Then whole videos that were interrupted. After that, accounts
             // take turns: whoever had a video started longest ago is next.
             var job = await db.Jobs.AsNoTracking().Include(j => j.Video)
                 .Where(j => j.Status == RestoreStatus.Queued && (!ask.PreviewsOnly || j.PreviewAt != null) &&
-                    !stopped.Contains(j.Video!.OwnerId) && (j.Video.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil))
+                    !tooNew.Contains(j.Id) && !stopped.Contains(j.Video!.OwnerId) && (j.Video.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil))
                 .OrderBy(j => j.PreviewAt == null).ThenBy(j => j.Started == null)
                 .ThenBy(j => db.Jobs.Where(o => o.Video!.OwnerId == j.Video!.OwnerId && o.PreviewAt == null).Max(o => o.Started) ?? DateTimeOffset.UnixEpoch)
                 .ThenBy(j => j.Created).FirstOrDefaultAsync(ct);
             if (job is null) return Results.NoContent();
+            if (job.Settings.WorkerVersion > ask.Version)
+            {
+                state.IsOutdated = true;
+                tooNew.Add(job.Id);
+                continue;
+            }
             if (!(await credits.BalanceAsync(job.Video!.OwnerId, ct)).CanStart)
             {
                 stopped.Add(job.Video.OwnerId); // their jobs wait until they have minutes again
@@ -124,11 +135,14 @@ public static class WorkerApi
         {
             var source = job.Video!;
             var preview = job.PreviewAt is not null;
+            // A second restoration of the same video gets a number, so the two can be told apart.
+            var earlier = preview ? 0 : await db.Videos.CountAsync(v => v.SourceId == source.Id && !v.IsPreview, ct);
+            var kind = preview ? "preview" : earlier == 0 ? "restored" : $"restored {earlier + 1}";
             video = new Video
             {
                 Id = Guid.NewGuid(), OwnerId = source.OwnerId, SourceId = source.Id, IsPreview = preview, Size = start.Size,
-                Title = $"{source.Title[..Math.Min(source.Title.Length, 185)]} ({(preview ? "preview" : "restored")})",
-                FileName = $"{Path.GetFileNameWithoutExtension(source.FileName)}.{(preview ? "preview" : "restored")}.mkv",
+                Title = $"{source.Title[..Math.Min(source.Title.Length, 185)]} ({kind})",
+                FileName = $"{Path.GetFileNameWithoutExtension(source.FileName)}.{kind}.mkv",
                 Taken = source.Taken, LookedAt = source.LookedAt, Tags = preview ? [] : [.. (await db.Tags.AsNoTracking().Where(t => t.VideoId == source.Id).ToListAsync(ct)).Select(t => new VideoTag { Kind = t.Kind, Name = t.Name })],
                 StorageId = await Stores.CurrentAsync(db, source.OwnerId, ct), StreamKey = RandomNumberGenerator.GetBytes(16), Created = DateTimeOffset.UtcNow
             };

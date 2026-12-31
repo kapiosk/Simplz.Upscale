@@ -44,4 +44,6 @@ For an app on another computer the address must be `https`.
   video once the worker is back.
 - While a [command-line](command-line.md) batch runs on the same computer, only previews are processed. Add
   `--alongside` to run whole videos anyway.
-- Not supported yet: videos filmed with a turned phone, and the stripe filter (use the command line for that).
+- Not supported yet: videos filmed with a turned phone.
+- After updating the web app, update the worker too. Jobs that use settings an older worker does not know wait, and the
+  Jobs page says so.

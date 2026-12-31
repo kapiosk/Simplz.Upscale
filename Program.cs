@@ -129,6 +129,19 @@ namespace Simplz.Upscale
         /// <summary>Stops the running program, and any later one, when cancelled.</summary>
         public static CancellationToken Stop { get; set; }
 
+        /// <summary>Runs a program that writes a picture to its standard output. Empty when it fails.</summary>
+        public static byte[] RunBytes(string exe, params string[] arguments)
+        {
+            var info = new ProcessStartInfo(exe) { RedirectStandardOutput = true };
+            foreach (var argument in arguments) info.ArgumentList.Add(argument);
+            using var process = Process.Start(info) ?? throw new InvalidOperationException($"Could not start {exe}");
+            using var data = new MemoryStream();
+            process.StandardOutput.BaseStream.CopyTo(data);
+            process.WaitForExit();
+            Stop.ThrowIfCancellationRequested();
+            return process.ExitCode == 0 ? data.ToArray() : [];
+        }
+
         /// <summary>Runs a program, returns its standard output, and throws with its error text if it fails.</summary>
         public static string Run(string exe, string workingDirectory, params string[] arguments)
         {

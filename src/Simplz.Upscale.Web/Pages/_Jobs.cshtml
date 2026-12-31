@@ -7,6 +7,10 @@ else if (Model.Worker.PreviewsOnly)
 {
     <p class="notice">The restoration PC is busy with another batch. Previews still run; whole videos wait until it finishes.</p>
 }
+@if (Model.Worker.IsConnected && Model.Worker.IsOutdated)
+{
+    <p class="notice">Some work waits because the restoration PC runs an older program, which does not know all of its settings. Update the program there.</p>
+}
 @if (Model.Balance.Limit is not null)
 {
     <p class="hint">@Model.Balance.Left.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture) <a href="/account/minutes">processing minutes</a> left.@(Model.Balance.CanStart ? "" : " Waiting jobs start when you have minutes again.")</p>

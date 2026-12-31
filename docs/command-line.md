@@ -48,6 +48,8 @@ Only `denoise` and `balance` are required.
 | `lift` | Brightens midtones, 0 to 1 |
 | `saturation` | Colour strength, 1 keeps it |
 | `crop` | `width:height:x:y`, removes damaged edges |
+| `clarity` | Clearer picture, 0 to 1: opens dark areas, uses the full range from black to white, tames strong tints and adds local contrast, scene by scene |
+| `findStripes` | Looks for a fine vertical stripe pattern and removes it when there is one |
 | `stripeFrequency` | Removes a fine vertical stripe pattern (cycles per pixel) |
 | `soundNoiseReduction` | Cleans and levels the sound, with this much hiss reduction in dB |
 

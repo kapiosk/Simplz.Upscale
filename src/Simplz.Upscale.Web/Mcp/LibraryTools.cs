@@ -105,7 +105,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
             .OrderByDescending(j => j.Created).Take(50).ToListAsync();
         var steps = await db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me && (!onlyUnfinished || e.Status == RestoreStatus.Queued || e.Status == RestoreStatus.Running))
             .OrderByDescending(e => e.Created).Take(30).ToListAsync();
-        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
+        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.IsOutdated ? "Connected, but its program is too old for some waiting jobs; the user has to update it" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
             [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, TimeLeft.Of(e), e.Error, e.Created))]);
     }
 
@@ -113,7 +113,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         "Queues a restoration of one of the user's own videos. The original is kept; the result becomes a new video. A whole video can take hours, so make a 10-second " +
         "before/after preview first unless the user already chose the settings. Settings left out come from the preset.")]
     public async Task<JobInfo> StartRestoration(Guid videoId,
-        [Description("tape = gentle colour, less noise, cleaner sound; film = strong colour correction scene by scene; sharpen = larger, clearer picture with unchanged colours")] Preset preset,
+        [Description("tape = brighter and clearer, less noise, cleaner sound; film = repairs red or faded colours scene by scene and opens dark parts; sharpen = larger, clearer picture with unchanged colours")] Preset preset,
         [Description("True for a 10-second preview, false for the whole video")] bool preview = true,
         [Description("Second where the preview starts")] double previewStart = 0,
         [Description("Colour correction, 0 to 100")] int? colour = null,
@@ -121,7 +121,13 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         [Description("Colour strength, 50 to 150; 100 keeps it")] int? saturation = null,
         [Description("Noise removal: 0 light, 1 medium, 2 strong, 3 very strong")] int? noise = null,
         [Description("AI detail, 0 to 100; above about 60 faces can look drawn")] int? detail = null,
-        [Description("Sound: 0 leave as it is, 1 light clean-up, 2 strong clean-up")] int? sound = null)
+        [Description("Sound: 0 leave as it is, 1 light clean-up, 2 strong clean-up")] int? sound = null,
+        [Description("Clearer picture, 0 to 100: opens dark areas, stretches contrast and tames strong tints, scene by scene")] int? clarity = null,
+        [Description("Look for a fine vertical stripe pattern, as some tape copies have, and remove it")] bool? removeStripes = null,
+        [Description("Trim damaged edges: pixels of the original to cut off at the left")] int trimLeft = 0,
+        [Description("Pixels to cut off at the top")] int trimTop = 0,
+        [Description("Pixels to cut off at the right")] int trimRight = 0,
+        [Description("Pixels to cut off at the bottom")] int trimBottom = 0)
     {
         RequireChange();
         var video = await MineAsync(videoId);
@@ -129,7 +135,8 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         var settings = start with
         {
             Colour = colour ?? start.Colour, Brighten = brighten ?? start.Brighten, Saturation = saturation ?? start.Saturation,
-            Noise = noise ?? start.Noise, Detail = detail ?? start.Detail, Sound = sound ?? start.Sound
+            Noise = noise ?? start.Noise, Detail = detail ?? start.Detail, Sound = sound ?? start.Sound,
+            Clarity = clarity ?? start.Clarity, Stripes = removeStripes ?? start.Stripes, Left = trimLeft, Top = trimTop, Right = trimRight, Bottom = trimBottom
         };
         return Describe(await Try(() => library.AddJobAsync(video, settings, preview ? previewStart : null)));
     }

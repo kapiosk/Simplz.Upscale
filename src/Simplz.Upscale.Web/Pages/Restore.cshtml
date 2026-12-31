@@ -9,20 +9,23 @@
         <fieldset>
             <legend>Start from</legend>
             <div class="presets">
-                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Tape)" checked="@(s == RestoreSettings.Tape)"><span>Old video tape<small>Gentle colour, less noise, cleaner sound</small></span></label>
-                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Film)" checked="@(s == RestoreSettings.Film)"><span>Faded film<small>Strong colour correction, scene by scene</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Tape)" checked="@(s == RestoreSettings.Tape)"><span>Old video tape<small>Brighter and clearer, less noise, cleaner sound</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Film)" checked="@(s == RestoreSettings.Film)"><span>Faded film<small>Red or faded colours repaired, dark parts opened up</small></span></label>
                 <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.UpscaleOnly)" checked="@(s == RestoreSettings.UpscaleOnly)"><span>Sharpen only<small>Larger, clearer picture; colours unchanged</small></span></label>
             </div>
         </fieldset>
         <details open="@(Model.Custom)">
             <summary>Fine-tune</summary>
             <fieldset>
+                <label>Clearer picture <output></output><input type="range" name="Settings.Clarity" min="0" max="100" value="@s.Clarity" data-unit="%"><small>Opens dark areas and adds contrast, scene by scene</small></label>
                 <label>Colour correction <output></output><input type="range" name="Settings.Colour" min="0" max="100" value="@s.Colour" data-unit="%"></label>
                 <label>Brighten <output></output><input type="range" name="Settings.Brighten" min="0" max="50" value="@s.Brighten" data-unit="%"></label>
                 <label>Colour strength <output></output><input type="range" name="Settings.Saturation" min="50" max="150" value="@s.Saturation" data-unit="%"></label>
                 <label>AI detail <output></output><input type="range" name="Settings.Detail" min="0" max="100" value="@s.Detail" data-unit="%"><small>Above about 60% faces can start to look drawn</small></label>
                 <label>Noise removal
                     <select name="Settings.Noise">@foreach (var (n, i) in new[] { "Light", "Medium", "Strong", "Very strong" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Noise == i)">@n</option> }</select></label>
+                <label>Fine vertical stripes
+                    <select name="Settings.Stripes"><option value="false" selected="@(!s.Stripes)">Leave as they are</option><option value="true" selected="@(s.Stripes)">Remove if found</option></select></label>
                 <label>Sound
                     <select name="Settings.Sound">@foreach (var (n, i) in new[] { "Leave as it is", "Light clean-up", "Strong clean-up" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Sound == i)">@n</option> }</select></label>
                 <div>

@@ -21,21 +21,30 @@ public sealed record RestoreSettings
     public int Right { get; init; }
     public int Bottom { get; init; }
 
-    public static readonly RestoreSettings Tape = new() { Colour = 20, Brighten = 10, Noise = 2, Sound = 1 };
-    public static readonly RestoreSettings Film = new() { Colour = 85, Brighten = 4, Saturation = 88, Noise = 2 };
+    /// <summary>Opens dark areas, stretches the contrast, tames strong tints and adds local contrast, 0 to 100.</summary>
+    public int Clarity { get; init; }
+
+    /// <summary>Look for a fine vertical stripe pattern, as some tape copies have, and remove it.</summary>
+    public bool Stripes { get; init; }
+
+    /// <summary>The oldest worker program that knows every setting used here.</summary>
+    public int WorkerVersion => Clarity > 0 || Stripes ? 2 : 1;
+
+    public static readonly RestoreSettings Tape = new() { Colour = 35, Clarity = 90, Noise = 2, Sound = 1, Stripes = true };
+    public static readonly RestoreSettings Film = new() { Colour = 85, Clarity = 100, Noise = 2 };
     public static readonly RestoreSettings UpscaleOnly = new();
 
     public bool IsValid(int width, int height) =>
         Colour is >= 0 and <= 100 && Brighten is >= 0 and <= 50 && Saturation is >= 50 and <= 150 && Noise is >= 0 and <= 3 &&
-        Detail is >= 0 and <= 100 && Sound is >= 0 and <= 2 && Math.Min(Math.Min(Left, Right), Math.Min(Top, Bottom)) >= 0 &&
+        Clarity is >= 0 and <= 100 && Detail is >= 0 and <= 100 && Sound is >= 0 and <= 2 && Math.Min(Math.Min(Left, Right), Math.Min(Top, Bottom)) >= 0 &&
         Left + (long)Right <= width / 4 && Top + (long)Bottom <= height / 4;
 
     private static readonly string[] NoiseNames = ["light", "medium", "strong", "very strong"];
 
     public string Summary() => string.Join(" · ", ((string?[])
     [
-        Colour > 0 ? $"colour {Colour}%" : null, Brighten > 0 ? $"brighter {Brighten}%" : null, Saturation != 100 ? $"saturation {Saturation}%" : null,
+        Clarity > 0 ? $"clearer {Clarity}%" : null, Colour > 0 ? $"colour {Colour}%" : null, Brighten > 0 ? $"brighter {Brighten}%" : null, Saturation != 100 ? $"saturation {Saturation}%" : null,
         $"noise {NoiseNames[Noise]}", $"AI detail {Detail}%",
-        Sound > 0 ? "sound cleaned" : null, Left + Top + Right + Bottom > 0 ? "edges trimmed" : null
+        Stripes ? "stripes removed" : null, Sound > 0 ? "sound cleaned" : null, Left + Top + Right + Bottom > 0 ? "edges trimmed" : null
     ]).Where(p => p is not null));
 }

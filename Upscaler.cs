@@ -15,6 +15,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
 
     private static readonly JsonSerializerOptions SettingsFormat = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
+    private VideoInfo _original = null!; // before trimming
     private readonly string _video2x = Path.Combine(options.Root, "tools", "video2x", "video2x.exe");
 
     public void Run(Job job)
@@ -34,6 +35,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
         }
 
         var info = Probe(source);
+        _original = info;
         if (job.Restore is { } restore)
         {
             // The colour step always writes standard-definition colour, and the crop sets the new picture shape.
@@ -83,8 +85,12 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
 
         var clean = "deblock=filter=weak:block=8,hqdn3d=1.5:1.5:4:4,format=yuv420p";
         if (job.Restore is { } r)
+        {
+            if (r.FindStripes && r.StripeFrequency is null)
+                r = r with { StripeFrequency = Restorer.FindStripes(source, info with { Width = _original.Width, Height = _original.Height }, r, options.Start, options.Duration) };
             clean = $"{Restorer.GeometryFilters(r)}deblock=filter=weak:block=8,{Restorer.RepairFilters(r)}," +
                     Restorer.WriteSceneColours(source, input, info.FrameRate, r, work);
+        }
 
         // Hundreds of scenes make a long filter, so it goes in a file rather than on the command line.
         // A constant frame rate keeps picture and sound together; start_time=0 fills any gap at the start.

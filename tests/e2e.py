@@ -218,7 +218,7 @@ class Worker(Browser):
     def call(self, url, value=None, method='POST', raw=None):
         return self.go(method, '/api/worker/' + url, raw if raw is not None else json.dumps(value).encode() if value is not None else b'', self.auth)
 worker, restore = Worker(WORKER), '/restore/' + video
-settings = {'Settings.' + k: v for k, v in dict(Colour=20, Brighten=10, Saturation=100, Noise=2, Detail=50, Sound=1, Left=4, Top=2, Right=0, Bottom=0).items()}
+settings = {'Settings.' + k: v for k, v in dict(Colour=20, Brighten=10, Saturation=100, Noise=2, Detail=50, Sound=1, Left=4, Top=2, Right=0, Bottom=0, Clarity=70, Stripes='true').items()}
 check('worker needs its token', Worker('x' * 30).call('next', {'previewsOnly': False})[0] == 401 and owner.api('POST', '/api/worker/next', {'previewsOnly': False})[0] == 401)
 check('others cannot open the restore page', friend.get(restore)[0] == 404)
 check('page says when no worker is connected', b'not connected' in owner.get(restore)[1])
@@ -227,8 +227,9 @@ check('out of range settings refused', b'outside its range' in owner.form(restor
 owner.form(restore, 'Full', **settings)
 check('whole videos wait while the PC is busy', worker.call('next', {'previewsOnly': True})[0] == 204)
 owner.form(restore, 'Preview', at='5', **settings)
-job = json.loads(worker.call('next', {'previewsOnly': False})[1])
-check('previews go first', job['start'] == 5 and job['duration'] == 10 and job['settings']['left'] == 4, job)
+check('an older worker does not get settings it would ignore', worker.call('next', {'previewsOnly': False})[0] == 204 and b'older program' in owner.get(restore + '?handler=Jobs')[1])
+job = json.loads(worker.call('next', {'previewsOnly': False, 'version': 2})[1])
+check('previews go first', job['start'] == 5 and job['duration'] == 10 and job['settings']['left'] == 4 and job['settings']['clarity'] == 70 and job['settings']['stripes'] is True, job)
 check('worker gets the exact original', worker.call(job['id'] + '/source', method='GET')[1] == data)
 check('progress accepted and shown', worker.call(job['id'] + '/progress', {'percent': 40, 'stage': 'Improving part 1 of 2'})[0] == 204 and b'Improving part 1 of 2' in owner.get(restore + '?handler=Jobs')[1])
 def deliver(job, data):
@@ -242,17 +243,17 @@ for _ in range(60):
     time.sleep(1)
 check('preview can be watched', bool(found) and 'data-stream' in owner.get('/video/' + found[1])[1].decode())
 check('preview stays out of the library', '(preview)' not in owner.get('/')[1].decode())
-full = json.loads(worker.call('next', {'previewsOnly': False})[1])
+full = json.loads(worker.call('next', {'previewsOnly': False, 'version': 2})[1])
 check('whole video comes next', full['start'] is None)
-check('running job is given out once', worker.call('next', {'previewsOnly': False})[0] == 204)
-r = worker.call('next', {'previewsOnly': False, 'unfinished': [full['id']]})
+check('running job is given out once', worker.call('next', {'previewsOnly': False, 'version': 2})[0] == 204)
+r = worker.call('next', {'previewsOnly': False, 'version': 2, 'unfinished': [full['id']]})
 check('restarted worker gets its job back at once', r[0] == 200 and json.loads(r[1])['id'] == full['id'])
 check('finished job is closed to the worker', worker.call(job['id'] + '/source', method='GET')[0] == 404)
 deliver(full, data)
 library = owner.get('/')[1].decode()
 check('result joins the library', '(restored)' in html.unescape(library))
 owner.form(restore, 'Full', **settings)
-last = json.loads(worker.call('next', {'previewsOnly': False})[1])
+last = json.loads(worker.call('next', {'previewsOnly': False, 'version': 2})[1])
 owner.form(restore + '?job=' + last['id'], 'Cancel')
 check('cancelling reaches the worker', worker.call(last['id'] + '/progress', {'percent': 1, 'stage': ''})[0] == 404 and worker.call(last['id'] + '/result', {'size': 5})[0] == 404)
 
@@ -294,6 +295,7 @@ check('MCP keeps other accounts from changing it', not any(foreign.tool(n, **a)[
 check('others see no share links in the list', all(v['activeShares'] == 0 and v['owner'] != 'you' for v in foreign.tool('list_videos')[1]))
 ok, job = writer.tool('start_restoration', videoId=video, preset='film', previewStart=3, detail=40)
 check('MCP starts a preview with preset and change', ok and 'preview' in job['kind'] and 'colour 85%' in job['settings'] and 'AI detail 40%' in job['settings'], job)
+check('MCP can trim, clear and remove stripes', 'clearer 100%' in job['settings'] and 'edges trimmed' in (more := writer.tool('start_restoration', videoId=video, preset='tape', clarity=55, removeStripes=True, trimLeft=4)[1])['settings'] and 'clearer 55%' in more['settings'] and 'stripes removed' in more['settings'] and writer.tool('cancel_job', jobId=more['jobId'])[0], job)
 ok, text = writer.tool('start_restoration', videoId=video, preset='film', detail=400); check('MCP refuses bad settings', not ok and 'outside its range' in text, text)
 check('MCP lists the job', any(j['jobId'] == job['jobId'] for j in reader.tool('list_jobs', onlyUnfinished=True)[1]['jobs']))
 check('others cannot cancel it', not foreign.tool('cancel_job', jobId=job['jobId'])[0])
@@ -412,7 +414,7 @@ r = newbie.api('POST', '/api/uploads', {'fileName': 'x.mkv', 'size': (1 << 30) +
 check('general storage limit holds', r[0] == 400 and b'1 GB' in r[1], r[1])
 theirs = upload('Newbie.mkv', data, who=newbie); wait(theirs, newbie)
 check('admin page does not show titles', 'Newbie.mkv' not in owner.get('/admin')[1].decode() and 'Η γιαγιά' not in owner.get('/admin')[1].decode())
-def take(): r = worker.call('next', {'previewsOnly': False}); return json.loads(r[1]) if r[0] == 200 else None
+def take(): r = worker.call('next', {'previewsOnly': False, 'version': 2}); return json.loads(r[1]) if r[0] == 200 else None
 def work(job, seconds=7):
     worker.call(job['id'] + '/progress', {'percent': 1, 'stage': ''}); time.sleep(seconds); worker.call(job['id'] + '/progress', {'percent': 50, 'stage': ''})
 newbie.form('/restore/' + theirs, 'Full', **settings)
