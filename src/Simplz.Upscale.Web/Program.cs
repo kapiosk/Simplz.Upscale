@@ -106,6 +106,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 await app.Services.GetRequiredService<IObjectStore>().PrepareAsync(CancellationToken.None);
 if (args is ["import", ..]) return await Import.RunAsync(app.Services, args[1..]);
 if (args is ["restore-videos"]) return await Backup.RestoreAsync(app.Services);
+if (args is ["reset-link", var email]) return await ResetLink.PrintAsync(app.Services, email);
 await app.Services.GetRequiredService<SetupCode>().AnnounceAsync();
 
 // Only trust forwarded addresses when told that a proxy is in front.

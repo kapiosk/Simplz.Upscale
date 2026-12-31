@@ -105,7 +105,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
             .OrderByDescending(j => j.Created).Take(50).ToListAsync();
         var steps = await db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me && (!onlyUnfinished || e.Status == RestoreStatus.Queued || e.Status == RestoreStatus.Running))
             .OrderByDescending(e => e.Created).Take(30).ToListAsync();
-        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.IsOutdated ? "Connected, but its program is too old for some waiting jobs; the user has to update it" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
+        return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.IsOutdated ? "Connected, but its program is too old for some waiting jobs; the user has to update it" : worker.NeedsSharpener ? "Connected, but the program that redraws detail is not running there; jobs with redrawDetail wait" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
             [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, TimeLeft.Of(e), e.Error, e.Created, e.ProjectId, e.ResultId))]);
     }
 
@@ -125,6 +125,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         [Description("Clearer picture, 0 to 100: opens dark areas, stretches contrast and tames strong tints, scene by scene")] int? clarity = null,
         [Description("Look for a fine vertical stripe pattern, as some tape copies have, and remove it")] bool? removeStripes = null,
         [Description("Even out brightness that swings up and down quickly, as some tape copies do; other parts stay as they are")] bool? steadyBrightness = null,
+        [Description("Let a much heavier AI model redraw fine detail: far sharper faces, hair and clothes, but it guesses what the original does not show, and a whole film can take a day or more. detail sets how much of it is mixed in. Tell the user both, and make a preview first")] bool? redrawDetail = null,
         [Description("Trim damaged edges: pixels of the original to cut off at the left")] int trimLeft = 0,
         [Description("Pixels to cut off at the top")] int trimTop = 0,
         [Description("Pixels to cut off at the right")] int trimRight = 0,
@@ -137,7 +138,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         {
             Colour = colour ?? start.Colour, Brighten = brighten ?? start.Brighten, Saturation = saturation ?? start.Saturation,
             Noise = noise ?? start.Noise, Detail = detail ?? start.Detail, Sound = sound ?? start.Sound,
-            Clarity = clarity ?? start.Clarity, Stripes = removeStripes ?? start.Stripes, Steady = steadyBrightness ?? start.Steady, Left = trimLeft, Top = trimTop, Right = trimRight, Bottom = trimBottom
+            Clarity = clarity ?? start.Clarity, Stripes = removeStripes ?? start.Stripes, Steady = steadyBrightness ?? start.Steady, Redraw = redrawDetail ?? start.Redraw, Left = trimLeft, Top = trimTop, Right = trimRight, Bottom = trimBottom
         };
         return Describe(await Try(() => library.AddJobAsync(video, settings, preview ? previewStart : null)));
     }

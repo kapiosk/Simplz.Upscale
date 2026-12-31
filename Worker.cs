@@ -11,12 +11,12 @@ namespace Simplz.Upscale;
 /// </summary>
 public sealed class Worker
 {
-    private sealed record Settings(int Colour, int Brighten, int Saturation, int Noise, int Detail, int Sound, int Left, int Top, int Right, int Bottom, int Clarity = 0, bool Stripes = false, bool Steady = false);
+    private sealed record Settings(int Colour, int Brighten, int Saturation, int Noise, int Detail, int Sound, int Left, int Top, int Right, int Bottom, int Clarity = 0, bool Stripes = false, bool Steady = false, bool Redraw = false);
     private sealed record Work(Guid Id, long Size, int Width, int Height, Settings Settings, double? Start, double? Duration);
     private sealed record Upload(int PartSize, int Parts, int[] Have);
 
-    /// <summary>Tells the web app which settings this program knows. 2: clearer picture and stripes. 3: steady brightness.</summary>
-    private const int Version = 3;
+    /// <summary>Tells the web app which settings this program knows. 2: clearer picture and stripes. 3: steady brightness. 4: redrawn detail.</summary>
+    private const int Version = 4;
 
     private static readonly string[] Denoise = ["1.5:1.5:4:4", "1.5:5:4:8", "2.5:6:5:10", "3:8:6:12"];
     private static readonly int[] SoundReduction = [0, 6, 10];
@@ -61,7 +61,7 @@ public sealed class Worker
             {
                 // A batch started from the command line keeps the graphics card; only short previews run beside it.
                 var busy = !_alongside && Process.GetProcessesByName("Simplz.Upscale").Any(p => p.Id != Environment.ProcessId);
-                using var response = await _web.PostAsJsonAsync("api/worker/next", new { PreviewsOnly = busy, Unfinished = Unfinished(), Version });
+                using var response = await _web.PostAsJsonAsync("api/worker/next", new { PreviewsOnly = busy, Unfinished = Unfinished(), Version, Sharpener = await Sharpener.IsReadyAsync() });
                 response.EnsureSuccessStatusCode();
                 if (problem != "") Log.Write("Connected again");
                 problem = "";
@@ -178,9 +178,10 @@ public sealed class Worker
             trimmed ? $"{(work.Width - s.Left - s.Right) / 2 * 2}:{(work.Height - s.Top - s.Bottom) / 2 * 2}:{s.Left}:{s.Top}" : null,
             SoundNoiseReduction: s.Sound == 0 ? null : SoundReduction[s.Sound], Clarity: s.Clarity / 100.0, FindStripes: s.Stripes, Steady: s.Steady);
 
-        var options = new Options(folder, null, 0, work.Start, work.Duration, 60, _root);
+        // Redrawing is slow, so shorter pieces lose less when something interrupts it.
+        var options = new Options(folder, null, 0, work.Start, work.Duration, s.Redraw ? 20 : 60, _root);
         // Large pictures are rarely sharper than half their size, and the AI pass is far quicker there.
-        new Upscaler(options, segmentDone).Run(new Job(name, s.Detail / 100.0, work.Height > 720 ? work.Height / 4 * 2 : null, restore));
+        new Upscaler(options, segmentDone).Run(new Job(name, s.Detail / 100.0, work.Height > 720 ? work.Height / 4 * 2 : null, restore, s.Redraw));
 
         var output = Path.Combine(folder, $"{name}.{(work.Start is not null ? "preview" : restore is null ? "upscaled" : "restored")}.mkv");
         return work.Start is null ? output : Compare(work, source, output, Path.Combine(folder, "compare.mkv"));

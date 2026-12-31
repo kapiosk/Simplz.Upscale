@@ -68,6 +68,18 @@ services:
       interval: 3s
       retries: 30
 
+  # Redraws fine detail for the restoration worker. Needs an AMD graphics card; the first start downloads 6 GB of model files.
+  # Runs next to the worker, not necessarily next to the web app. Only started when COMPOSE_PROFILES in .env contains "sharpener".
+  sharpener:
+    build: sharpener
+    profiles: [sharpener]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${SHARPENER_PORT:-8491}:8080"]
+    networks: [sharpener]
+    devices: ["/dev/dxg"] # Docker Desktop on Windows. On Linux: /dev/kfd and /dev/dri, and leave out the /usr/lib/wsl line
+    ipc: host
+    volumes: ["models:/models", "/usr/lib/wsl:/usr/lib/wsl:ro"]
+
   # Saves the database every day, next to the videos that the web app copies there.
   # Only started when COMPOSE_PROFILES in .env contains "backup".
   backup:
@@ -80,8 +92,12 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+networks:
+  sharpener:
+
 volumes:
   backup:
   db:
   bucket:
+  models:
   work:

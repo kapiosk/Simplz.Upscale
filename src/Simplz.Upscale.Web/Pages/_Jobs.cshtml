@@ -11,6 +11,10 @@ else if (Model.Worker.PreviewsOnly)
 {
     <p class="notice">Some work waits because the restoration PC runs an older program, which does not know all of its settings. Update the program there.</p>
 }
+@if (Model.Worker.IsConnected && Model.Worker.NeedsSharpener)
+{
+    <p class="notice">Some work waits for the program that redraws detail, which is not running on the restoration PC. Other work goes on.</p>
+}
 @if (Model.Balance.Limit is not null)
 {
     <p class="hint">@Model.Balance.Left.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture) <a href="/account/minutes">processing minutes</a> left.@(Model.Balance.CanStart ? "" : " Waiting jobs start when you have minutes again.")</p>

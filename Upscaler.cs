@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Simplz.Upscale;
 
 /// <summary>
-/// Cleans a video, runs it through Real-ESRGAN in segments, mixes the result with a plain
+/// Cleans a video, runs it through Real-ESRGAN or the sharpener in segments, mixes the result with a plain
 /// resize of the original, and puts the untouched sound back. Finished segments are kept in
 /// work/, so an interrupted run continues where it stopped.
 /// </summary>
@@ -20,7 +20,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
 
     public void Run(Job job)
     {
-        if (!File.Exists(_video2x)) throw new InvalidOperationException($"Video2X not found at {_video2x} (see README)");
+        if (!job.Redraw && !File.Exists(_video2x)) throw new InvalidOperationException($"Video2X not found at {_video2x} (see README)");
 
         var source = Path.Combine(options.Folder, job.File);
         if (!File.Exists(source)) throw new InvalidOperationException("source file not found");
@@ -63,7 +63,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
         for (var i = 0; i < segments.Length; i++)
         {
             segmentDone?.Invoke(i, segments.Length);
-            totalFrames += ProcessSegment(job, info, size, segments[i], $"{i + 1}/{segments.Length}");
+            totalFrames += ProcessSegment(job, info, size, segments[i], i > 0 ? segments[i - 1] : null, $"{i + 1}/{segments.Length}");
         }
 
         segmentDone?.Invoke(segments.Length, segments.Length);
@@ -111,7 +111,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
         File.WriteAllText(marker, "");
     }
 
-    private int ProcessSegment(Job job, VideoInfo info, (int Width, int Height) size, string input, string label)
+    private int ProcessSegment(Job job, VideoInfo info, (int Width, int Height) size, string input, string? previous, string label)
     {
         var finished = input.Replace("in_", "out_");
         var frames = CountFrames(input);
@@ -119,7 +119,7 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
 
         var started = DateTime.Now;
         var aiInput = input;
-        if (job.AiInputHeight is { } height)
+        if (!job.Redraw && job.AiInputHeight is { } height)
         {
             aiInput = input.Replace("in_", "small_");
             Tool.Run("ffmpeg", options.Root, "-v", "error", "-y", "-i", input, "-vf", $"scale=-2:{height}:flags=area",
@@ -127,7 +127,8 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
         }
 
         var ai = input.Replace("in_", "ai_");
-        Tool.Run(_video2x, Path.GetDirectoryName(_video2x)!, "--no-progress", "--log-level", "error",
+        if (job.Redraw) Redraw(input, previous, ai);
+        else Tool.Run(_video2x, Path.GetDirectoryName(_video2x)!, "--no-progress", "--log-level", "error",
             "-i", aiInput, "-o", ai, "-p", "realesrgan", "--realesrgan-model", "realesr-animevideov3",
             "-s", "2", "-e", "crf=10", "-e", "preset=veryfast");
 
@@ -152,6 +153,26 @@ public sealed class Upscaler(Options options, Action<int, int>? segmentDone = nu
 
         Log.Write($"  segment {label}: {frames} frames in {(DateTime.Now - started).TotalSeconds:F0}s");
         return frames;
+    }
+
+    /// <summary>
+    /// The sharpener builds on the pictures it saw before, so every segment gets the end of the previous one as a
+    /// lead-in. Without it the look would jump where segments meet.
+    /// </summary>
+    private void Redraw(string input, string? previous, string output)
+    {
+        const int leadIn = 32;
+        var (sent, skip) = (input, 0);
+        if (previous is not null && CountFrames(previous) is var before)
+        {
+            skip = Math.Min(leadIn, before);
+            sent = input.Replace("in_", "lead_");
+            Tool.Run("ffmpeg", options.Root, "-v", "error", "-y", "-i", previous, "-i", input, "-filter_complex",
+                $"[0:v]trim=start_frame={before - skip},setpts=PTS-STARTPTS[a];[a][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-fps_mode", "passthrough",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-bf", "0", sent);
+        }
+        Sharpener.Redraw(sent, output, skip);
+        if (sent != input) File.Delete(sent);
     }
 
     private void Join(Job job, string source, string output, string work, string[] segments, int totalFrames, VideoInfo info)

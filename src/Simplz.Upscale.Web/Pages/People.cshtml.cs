@@ -53,7 +53,7 @@ public sealed class PeopleModel(AppDb db, SiteAddress address, UserManager<AppUs
     public async Task<IActionResult> OnPostResetAsync(string id)
     {
         if (await users.FindByIdAsync(id) is not { } user) return NotFound();
-        ResetUrl = UrlFor($"/account/reset?user={user.Id}&code={Uri.EscapeDataString(await users.GeneratePasswordResetTokenAsync(user))}");
+        ResetUrl = UrlFor(ResetLink.Path(user, await users.GeneratePasswordResetTokenAsync(user)));
         await OnGetAsync();
         return Page();
     }

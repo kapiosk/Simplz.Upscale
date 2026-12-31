@@ -7,6 +7,8 @@ After a change, run `docker compose up -d`.
 ## Accounts
 
 The first account needs the setup code and becomes the admin. The admin invites everyone else on the People page.
+Someone who forgot their password gets a link from the admin there. On the server, `docker compose run --rm web reset-link
+someone@example.com` prints the same link, also for the admin's own account.
 
 **Two-step sign-in** is on the Account page: after the password, you type a code from an authenticator app. You also get
 ten recovery codes. The admin can turn it off for a member who lost both. Turn it on before the app goes on the internet.

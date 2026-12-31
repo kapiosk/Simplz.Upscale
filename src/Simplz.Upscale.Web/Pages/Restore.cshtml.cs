@@ -18,7 +18,9 @@ public sealed class RestoreModel(AppDb db, WorkerState worker, Library library, 
     public string? Error { get; private set; }
     public int At { get; private set; }
     public int LastStart => (int)Math.Max(0, Video.Duration - WorkerApi.PreviewSeconds);
-    public bool Custom => Settings != RestoreSettings.Tape && Settings != RestoreSettings.Film && Settings != RestoreSettings.UpscaleOnly;
+    public RestoreSettings Look => Settings with { Redraw = false };
+    public bool Custom => Look != RestoreSettings.Tape && Look != RestoreSettings.Film && Look != RestoreSettings.UpscaleOnly;
+    public bool CanRedraw => worker.HasSharpener || !worker.IsConnected;
 
     [BindProperty] public RestoreSettings Settings { get; set; } = RestoreSettings.Tape;
 

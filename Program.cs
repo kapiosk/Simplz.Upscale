@@ -50,7 +50,8 @@ namespace Simplz.Upscale
     /// <param name="Strength">How much of the AI picture to mix in: 0 = none, 1 = all.</param>
     /// <param name="AiInputHeight">Shrink to this height before the AI pass, for soft sources stored larger than their real detail.</param>
     /// <param name="Restore">Colour, picture and sound repair for old tapes and film.</param>
-    public sealed record Job(string File, double Strength = 0.5, int? AiInputHeight = null, Restoration? Restore = null);
+    /// <param name="Redraw">Let the sharpener redraw fine detail instead of the quick AI pass.</param>
+    public sealed record Job(string File, double Strength = 0.5, int? AiInputHeight = null, Restoration? Restore = null, bool Redraw = false);
 
     public sealed record Options(string Folder, string? Single, double Strength, double? Start, double? Duration, int SegmentSeconds, string Root)
     {

@@ -23,6 +23,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet publish Simplz.Upscale.csproj -c Release -o publish
+      - run: python -m py_compile sharpener/service.py sharpener/model.py sharpener/block_sparse_attn.py # needs a graphics card to run
       - uses: actions/upload-artifact@v7
         with:
           name: simplz-upscale-worker

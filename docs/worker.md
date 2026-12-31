@@ -36,6 +36,28 @@ sign in" there.
 
 For an app on another computer the address must be `https`.
 
+## Redrawing detail (optional)
+
+The "Redraw detail" choice uses [FlashVSR](https://github.com/OpenImagingLab/FlashVSR), a much heavier AI model. Faces,
+hair and clothes become far sharper, but the model guesses what the recording does not show, so mix it with the original
+(the AI detail setting) and make a preview first. It runs in a container of its own on the worker's computer:
+
+```powershell
+docker compose --profile sharpener up -d --build sharpener
+```
+
+- It was built and tested on an AMD Radeon 8060S with Docker Desktop. The image takes about 40 GB of disk and the first
+  start downloads 6 GB of model files. It used up to 17 GB of graphics memory, and frees it after ten minutes without work.
+- On Linux, pass `/dev/kfd` and `/dev/dri` to the container instead of `/dev/dxg` (see `compose.yaml`; not tested).
+- Add `sharpener` to `COMPOSE_PROFILES` in `.env` to have it start with the rest.
+- It listens on this computer only, on port 8491. Set `SHARPENER_URL` for the worker if you change that.
+- Expect about one second per picture for tape, and two for sharper recordings: some 25 to 50 times as long as the video.
+- Under Windows this graphics card sometimes gives a program wrong sums from start to finish. The container checks for
+  that and starts the model again, so a few "makes mistakes" lines in its log are normal.
+- While it is not running, jobs that need it wait and other jobs go on.
+- FlashVSR's code and model files are under the Apache 2.0 licence. Its attention step only exists for Nvidia cards, so
+  `sharpener/block_sparse_attn.py` does the same with standard PyTorch.
+
 ## Good to know
 
 - Previews go first. Whole videos run one at a time, and accounts take turns.

@@ -35,6 +35,7 @@ or `<name>.restored.mkv` when the job has a `restore` block.
 | `file` | Video name inside the folder |
 | `strength` | How much AI picture to mix in, 0 to 1. Lower it when faces look drawn |
 | `aiInputHeight` | Optional. Shrinks the picture before the AI pass, for soft video stored larger than its real detail |
+| `redraw` | Optional. `true` redraws fine detail with a much heavier model, see [Redrawing detail](worker.md#redrawing-detail-optional) |
 | `restore` | Optional. Repairs old tape or film first, see below |
 
 ### restore

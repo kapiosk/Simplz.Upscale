@@ -10,7 +10,7 @@ you share them without handing out the files.
 ## What it does
 
 - **Restores and upscales.** Corrects faded colour scene by scene, removes noise and damaged edges, cleans the sound,
-  and sharpens the picture with Real-ESRGAN. Try it on ten seconds and compare before and after first.
+  and sharpens the picture with Real-ESRGAN, or redraws fine detail with FlashVSR. Try it on ten seconds and compare before and after first.
 - **Keeps a library.** Accounts by invitation, uploads that survive a dropped connection, playback on phone and computer.
 - **Shares safely.** Links that are view-only, expire, and can have a password and the viewer's name over the picture.
 - **Shows its work.** A [Jobs page](docs/images/jobs.jpg) with live progress and the time left.

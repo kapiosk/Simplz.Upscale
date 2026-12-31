@@ -9,9 +9,16 @@
         <fieldset>
             <legend>Start from</legend>
             <div class="presets">
-                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Tape)" checked="@(s == RestoreSettings.Tape)"><span>Old video tape<small>Brighter and clearer, less noise, cleaner sound</small></span></label>
-                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Film)" checked="@(s == RestoreSettings.Film)"><span>Faded film<small>Red or faded colours repaired, dark parts opened up</small></span></label>
-                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.UpscaleOnly)" checked="@(s == RestoreSettings.UpscaleOnly)"><span>Sharpen only<small>Larger, clearer picture; colours unchanged</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Tape)" checked="@(Model.Look == RestoreSettings.Tape)"><span>Old video tape<small>Brighter and clearer, less noise, cleaner sound</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.Film)" checked="@(Model.Look == RestoreSettings.Film)"><span>Faded film<small>Red or faded colours repaired, dark parts opened up</small></span></label>
+                <label><input type="radio" name="preset" data-values="@Model.Json(RestoreSettings.UpscaleOnly)" checked="@(Model.Look == RestoreSettings.UpscaleOnly)"><span>Sharpen only<small>Larger, clearer picture; colours unchanged</small></span></label>
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>AI method</legend>
+            <div class="presets">
+                <label><input type="radio" name="Settings.Redraw" value="false" checked="@(!s.Redraw)"><span>Enlarge<small>Quick, and stays true to the original</small></span></label>
+                <label><input type="radio" name="Settings.Redraw" value="true" checked="@(s.Redraw)"><span>Redraw detail<small>Much sharper faces, hair and clothes, but the AI guesses what the original does not show. Very slow: try a preview first@(Model.CanRedraw ? "" : ". Not running on the restoration PC now, so it would wait")</small></span></label>
             </div>
         </fieldset>
         <details open="@(Model.Custom)">
@@ -21,7 +28,7 @@
                 <label>Colour correction <output></output><input type="range" name="Settings.Colour" min="0" max="100" value="@s.Colour" data-unit="%"></label>
                 <label>Brighten <output></output><input type="range" name="Settings.Brighten" min="0" max="50" value="@s.Brighten" data-unit="%"></label>
                 <label>Colour strength <output></output><input type="range" name="Settings.Saturation" min="50" max="150" value="@s.Saturation" data-unit="%"></label>
-                <label>AI detail <output></output><input type="range" name="Settings.Detail" min="0" max="100" value="@s.Detail" data-unit="%"><small>Above about 60% faces can start to look drawn</small></label>
+                <label>AI detail <output></output><input type="range" name="Settings.Detail" min="0" max="100" value="@s.Detail" data-unit="%"><small>How much of the AI picture to mix in. Above about 60% faces can start to look drawn</small></label>
                 <label>Noise removal
                     <select name="Settings.Noise">@foreach (var (n, i) in new[] { "Light", "Medium", "Strong", "Very strong" }.Select((n, i) => (n, i))) { <option value="@i" selected="@(s.Noise == i)">@n</option> }</select></label>
                 <label>Fine vertical stripes

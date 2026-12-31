@@ -16,6 +16,11 @@ public sealed class WorkerState
 
     /// <summary>A job waits for a newer worker program, because this one would silently leave out some of its settings.</summary>
     public bool IsOutdated { get; set; }
+    /// <summary>The worker can reach the sharpener, which redraws fine detail.</summary>
+    public bool HasSharpener { get; set; }
+
+    /// <summary>A job waits for the sharpener.</summary>
+    public bool NeedsSharpener { get; set; }
     public bool IsConnected => DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromSeconds(60);
 }
 
@@ -29,7 +34,7 @@ public static class WorkerApi
     private static readonly TimeSpan Lost = TimeSpan.FromMinutes(5);
 
     /// <summary>Unfinished: jobs this worker began and is not working on now, for example after its computer restarted.</summary>
-    public sealed record Ask(bool PreviewsOnly, Guid[]? Unfinished = null, int Version = 1);
+    public sealed record Ask(bool PreviewsOnly, Guid[]? Unfinished = null, int Version = 1, bool Sharpener = false);
     public sealed record Work(Guid Id, long Size, int Width, int Height, RestoreSettings Settings, double? Start, double? Duration);
     public sealed record Progress(int Percent, string Stage);
     public sealed record ResultStart(long Size);
@@ -61,6 +66,7 @@ public static class WorkerApi
     private static async Task<IResult> Next(Ask ask, AppDb db, Credits credits, WorkerState state, CancellationToken ct)
     {
         state.PreviewsOnly = ask.PreviewsOnly;
+        state.HasSharpener = ask.Sharpener;
         var now = DateTimeOffset.UtcNow;
 
         // A job whose worker went silent goes back in the queue; the worker continues from its finished pieces.
@@ -69,15 +75,15 @@ public static class WorkerApi
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Queued), ct);
 
         var stopped = new HashSet<string>();
-        var tooNew = new HashSet<Guid>();
-        state.IsOutdated = false;
+        var notYet = new HashSet<Guid>();
+        state.IsOutdated = state.NeedsSharpener = false;
         while (true)
         {
             // Previews first: someone is waiting for them. Then whole videos that were interrupted. After that, accounts
             // take turns: whoever had a video started longest ago is next.
             var job = await db.Jobs.AsNoTracking().Include(j => j.Video)
                 .Where(j => j.Status == RestoreStatus.Queued && (!ask.PreviewsOnly || j.PreviewAt != null) &&
-                    !tooNew.Contains(j.Id) && !stopped.Contains(j.Video!.OwnerId) && (j.Video.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil))
+                    !notYet.Contains(j.Id) && !stopped.Contains(j.Video!.OwnerId) && (j.Video.Owner!.LockoutEnd == null || j.Video.Owner!.LockoutEnd < AppUser.SuspendedUntil))
                 .OrderBy(j => j.PreviewAt == null).ThenBy(j => j.Started == null)
                 .ThenBy(j => db.Jobs.Where(o => o.Video!.OwnerId == j.Video!.OwnerId && o.PreviewAt == null).Max(o => o.Started) ?? DateTimeOffset.UnixEpoch)
                 .ThenBy(j => j.Created).FirstOrDefaultAsync(ct);
@@ -85,7 +91,13 @@ public static class WorkerApi
             if (job.Settings.WorkerVersion > ask.Version)
             {
                 state.IsOutdated = true;
-                tooNew.Add(job.Id);
+                notYet.Add(job.Id);
+                continue;
+            }
+            if (job.Settings.Redraw && !ask.Sharpener)
+            {
+                state.NeedsSharpener = true;
+                notYet.Add(job.Id);
                 continue;
             }
             if (!(await credits.BalanceAsync(job.Video!.OwnerId, ct)).CanStart)
