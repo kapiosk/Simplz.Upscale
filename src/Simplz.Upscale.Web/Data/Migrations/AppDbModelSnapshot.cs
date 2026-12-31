@@ -17,7 +17,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230201452_ExportFromOthers";
+    public override string LastMigrationId => "20261231024924_Projects";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -404,13 +404,16 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
-                b.Property<List<Guid>>("Also")
+                b.PrimitiveCollection<List<Guid>>("Also")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid[]")
                     .HasDefaultValueSql("'{}'");
 
                 b.Property<DateTimeOffset>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("Ended")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Error")
@@ -429,6 +432,21 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<int>("Percent")
                     .HasColumnType("integer");
 
+                b.Property<string>("Plan")
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("ProjectId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Quality")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasDefaultValue("Standard");
+
+                b.Property<Guid?>("ResultId")
+                    .HasColumnType("uuid");
+
                 b.Property<double>("Seconds")
                     .HasColumnType("double precision");
 
@@ -446,14 +464,24 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<Guid>("VideoId")
                     .HasColumnType("uuid");
 
+                b.Property<double>("Work")
+                    .HasColumnType("double precision");
+
                 b.HasKey("Id");
+
+                b.HasIndex("ProjectId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_Edits_OneOpenProject")
+                    .HasFilter("\"Status\" IN ('Queued', 'Running') AND \"ProjectId\" IS NOT NULL");
+
+                b.HasIndex("ResultId");
 
                 b.HasIndex("Status");
 
                 b.HasIndex("VideoId")
                     .IsUnique()
                     .HasDatabaseName("IX_Edits_OneOpen")
-                    .HasFilter("\"Status\" IN ('Queued', 'Running')");
+                    .HasFilter("\"Status\" IN ('Queued', 'Running') AND \"ProjectId\" IS NULL");
 
                 b.ToTable("Edits");
             });
@@ -533,6 +561,46 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Policies");
+            });
+
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.Project", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.PrimitiveCollection<List<string>>("Before")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text[]")
+                    .HasDefaultValueSql("'{}'");
+
+                b.Property<DateTimeOffset>("Changed")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("OwnerId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerId");
+
+                b.ToTable("Projects");
             });
 
         modelBuilder.Entity("Simplz.Upscale.Web.Data.Purchase", b =>
@@ -720,6 +788,12 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsPreview")
                     .HasColumnType("boolean");
 
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasDefaultValue("Video");
+
                 b.Property<DateTimeOffset?>("LookedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -899,13 +973,34 @@ partial class AppDbModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Simplz.Upscale.Web.Data.EditJob", b =>
             {
+                b.HasOne("Simplz.Upscale.Web.Data.Project", null)
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Simplz.Upscale.Web.Data.Video", "Result")
+                    .WithMany()
+                    .HasForeignKey("ResultId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Simplz.Upscale.Web.Data.Video", "Video")
                     .WithMany()
                     .HasForeignKey("VideoId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.Navigation("Result");
+
                 b.Navigation("Video");
+            });
+
+        modelBuilder.Entity("Simplz.Upscale.Web.Data.Project", b =>
+            {
+                b.HasOne("Simplz.Upscale.Web.Data.AppUser", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Simplz.Upscale.Web.Data.Purchase", b =>

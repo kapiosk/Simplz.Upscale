@@ -1,0 +1,13 @@
+@page "/project/{id:guid}"
+@model ProjectModel
+@{ ViewData["Title"] = Model.Project.Title; }
+<p class="back"><a href="/projects">All projects</a></p>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+<div id="project"><partial name="_Project" model="Model" /></div>
+<section id="made" data-refresh="/project/@Model.Project.Id?handler=State" aria-live="polite"><partial name="_ProjectJob" model="Model.Job" /></section>
+<form method="post" asp-page-handler="Remove" data-confirm="Remove the project “@Model.Project.Title”? Your videos stay, also those made from it."><button class="link danger">Remove this project</button></form>
+@section Scripts {
+    <script src="/hls.light.min.js" asp-append-version="true" defer></script>
+    <script src="/view.js" asp-append-version="true" defer></script>
+    <script src="/project.js" asp-append-version="true" defer></script>
+}

@@ -1,0 +1,162 @@
+@using Simplz.Upscale.Web.Timelines
+@using Simplz.Upscale.Web.Cars
+@model ProjectModel
+@{
+    var t = Model.Timeline; var starts = t.Starts(); var around = t.Shape == Shape.Around;
+    string N(double v) => ProjectModel.N(v);
+    IEnumerable<Video> Of(VideoKind kind) => Model.Library.Where(v => v.Kind == kind);
+}
+<form method="post" id="editor" data-shape="@t.Shape" data-at="@N(Model.At)" data-selected="@Model.Selected" data-stream="@(Model.CanStream ? "true" : "false")">
+    <input type="hidden" name="version" value="@Model.Project.Version"><input type="hidden" name="items" value="true">
+    <button class="visually-hidden" name="do" value="save" tabindex="-1">Save</button>
+    <div class="top">
+        <label>Title <input name="title" value="@Model.Project.Title" maxlength="150" required></label>
+        <label>Shape
+            <select name="shape">
+                <option value="Wide" selected="@(t.Shape == Shape.Wide)">Wide, 16:9</option>
+                <option value="Classic" selected="@(t.Shape == Shape.Classic)">Classic, 4:3</option>
+                <option value="Square" selected="@(t.Shape == Shape.Square)">Square</option>
+                <option value="Tall" selected="@(t.Shape == Shape.Tall)">Tall, for phones</option>
+                <option value="Around" selected="@around">360 video</option>
+            </select>
+        </label>
+    </div>
+    <p id="problem" class="error" role="alert" hidden="@(Model.Error is null)">@Model.Error</p>
+    @if (!Model.CanStream) { <p class="notice">The preview does not play at this internet address.@if (Model.PlayAt is { } there) { <text> <a href="@there">Open the project where it does</a>.</text> }</p> }
+
+    <section id="preview" hidden aria-label="Preview">
+        <div id="stage"></div>
+        <div class="controls">
+            <button type="button" id="play" aria-label="Play">▶</button>
+            <input type="range" id="seek" min="0" max="@N(t.Length)" step="0.01" value="0" aria-label="Moment">
+            <output id="clock"></output>
+        </div>
+        <div class="controls tools">
+            <button type="button" class="secondary" id="split" disabled>Split</button>
+            <button class="secondary" name="do" value="undo" formnovalidate disabled="@(Model.Project.Before.Count == 0)">Undo</button>
+            <label class="zoom">Zoom <input type="range" id="zoom" min="1" max="30" step="0.1" value="1"></label>
+            <small id="saved" role="status"></small>
+        </div>
+        <div id="scroll"><div id="tracks"></div></div>
+        <p class="hint" id="help">Drag a piece to move it and its ends to trim it. Tap it to change everything else.</p>
+    </section>
+    <p class="plain"><label>Moment for Split and for new layers <input name="at" value="@Times.Write(Model.At)" inputmode="decimal"></label> <button class="secondary" name="do" value="undo" formnovalidate disabled="@(Model.Project.Before.Count == 0)">Undo</button></p>
+
+    <div id="items">
+        @for (var i = 0; i < t.Parts.Count; i++)
+        {
+            var p = t.Parts[i]; var id = p.Id; var v = p.VideoId is { } vid ? Model.Sources.GetValueOrDefault(vid) : null;
+            var name = p.VideoId is null ? "Black background" : v?.Title ?? "Deleted video"; var turns = v is not null && (v.Is360 || Editor.IsLens(v));
+            <fieldset class="share item" data-id="@id" data-row="part" data-kind="@(v?.Kind.ToString() ?? "Black")" data-name="@name" data-around="@(v?.Is360 == true ? "true" : "false")"
+                      data-duration="@N(v?.Duration ?? 0)" data-ticket="@(v is null ? null : Model.TicketFor(v.Id))">
+                <legend>@name</legend>
+                <input type="hidden" name="part" value="@id">
+                <small class="plain">Piece @(i + 1), at @Times.Write(starts[i])</small>
+                <div class="fields">
+                    @if (v is { Kind: VideoKind.Video })
+                    {
+                        <label>From <input name="from-@id" value="@Times.Write(p.From)" inputmode="decimal" required></label>
+                        <label>To <input name="to-@id" value="@Times.Write(p.To)" inputmode="decimal" required></label>
+                        <label>Volume, % <input type="number" name="volume-@id" min="0" max="200" value="@p.Volume"></label>
+                        <label>Speed <input type="number" name="speed-@id" min="0.25" max="4" step="0.05" value="@N(p.Speed)"></label>
+                    }
+                    else { <label>Shown for <input name="to-@id" value="@Times.Write(p.To)" inputmode="decimal" required></label> }
+                    <label class="notfirst">Dissolve from the one before, seconds <input type="number" name="fade-@id" min="0" max="10" step="0.1" value="@N(p.Fade)"></label>
+                    @if (turns)
+                    {
+                        <label>@(around ? "Turn the front, degrees" : "Look to the right, degrees") <input type="number" name="yaw-@id" min="-180" max="180" value="@p.Yaw"></label>
+                        @if (!around)
+                        {
+                            <label>Look up, degrees <input type="number" name="pitch-@id" min="-90" max="90" value="@p.Pitch"></label>
+                            <label>Width of the view, degrees <input type="number" name="field-@id" min="30" max="140" value="@p.Field"></label>
+                        }
+                    }
+                </div>
+                @if (v is not null && !turns) { <label class="check"><input type="checkbox" name="fill-@id" value="true" checked="@p.Fill"> Fill the picture, without black bars</label> }
+                else if (p.Fill) { <input type="hidden" name="fill-@id" value="true"> }
+                <div class="row">
+                    <button class="link" name="do" value="up:@id">Earlier</button>
+                    <button class="link" name="do" value="down:@id">Later</button>
+                    <button class="link plain" name="do" value="split:@id">Split</button>
+                    <button class="link danger" name="do" value="remove:@id" formnovalidate>Remove</button>
+                </div>
+            </fieldset>
+        }
+        @foreach (var l in t.Layers)
+        {
+            var id = l.Id; var v = l.VideoId is { } vid ? Model.Sources.GetValueOrDefault(vid) : null; var name = l.Kind == LayerKind.Text ? l.Text.Split('\n')[0] : v?.Title ?? "Deleted";
+            <fieldset class="share item" data-id="@id" data-row="layer" data-kind="@l.Kind" data-name="@name" data-duration="@N(l.Kind is LayerKind.Video or LayerKind.Sound ? v?.Duration ?? 0 : 0)"
+                      data-ticket="@(v is null ? null : Model.TicketFor(v.Id))">
+                <legend>@(l.Kind switch { LayerKind.Text => "Text", LayerKind.Sound => "Sound", LayerKind.Picture => "Picture on top", _ => "Video on top" })@(l.Kind == LayerKind.Text ? "" : ": " + name)</legend>
+                <input type="hidden" name="layer" value="@id">
+                @if (l.Kind == LayerKind.Text) { <label>Text <textarea name="text-@id" rows="2" maxlength="500" required>@l.Text</textarea></label> }
+                <div class="fields">
+                    <label>Starts at <input name="at-@id" value="@Times.Write(l.At)" inputmode="decimal" required></label>
+                    <label>Lasts <input name="length-@id" value="@Times.Write(l.Length)" inputmode="decimal" required></label>
+                    @if (l.Kind is LayerKind.Video or LayerKind.Sound)
+                    {
+                        <label>From this moment of its file <input name="from-@id" value="@Times.Write(l.From)" inputmode="decimal" required></label>
+                        <label>Volume, % <input type="number" name="volume-@id" min="0" max="200" value="@l.Volume"></label>
+                    }
+                    @if (l.Kind != LayerKind.Sound)
+                    {
+                        <label>From the left, % <input type="number" name="x-@id" min="0" max="100" value="@l.X"></label>
+                        <label>From the top, % <input type="number" name="y-@id" min="0" max="100" value="@l.Y"></label>
+                        <label>Size, % <input type="number" name="size-@id" min="1" max="@(l.Kind == LayerKind.Text ? 40 : 100)" value="@l.Size"></label>
+                        <label>Solid, % <input type="number" name="opacity-@id" min="0" max="100" value="@l.Opacity"></label>
+                    }
+                    @if (l.Kind == LayerKind.Text) { <label>Colour <input type="color" name="colour-@id" value="@l.Colour"></label> }
+                    <label>Fade in, seconds <input type="number" name="fadeIn-@id" min="0" max="60" step="0.1" value="@N(l.FadeIn)"></label>
+                    <label>Fade out, seconds <input type="number" name="fadeOut-@id" min="0" max="60" step="0.1" value="@N(l.FadeOut)"></label>
+                </div>
+                <div class="row">
+                    <button class="link" name="do" value="down:@id">Bring forward</button>
+                    <button class="link" name="do" value="up:@id">Send back</button>
+                    <button class="link plain" name="do" value="split:@id">Split</button>
+                    <button class="link danger" name="do" value="remove:@id" formnovalidate>Remove</button>
+                </div>
+            </fieldset>
+        }
+    </div>
+    <fieldset class="add">
+        <legend>Add</legend>
+        @if (Model.Library.Count == 0) { <p class="hint">Your library is empty. <a href="/">Upload videos, music or pictures</a> first.</p> }
+        else
+        {
+            <label>From your library
+                <select name="item">
+                    <optgroup label="Videos">@foreach (var v in Of(VideoKind.Video)) { <option value="@v.Id" data-kind="Video">@v.Title (@Show.Length(v.Duration)@(v.Is360 ? ", 360" : ""))</option> }</optgroup>
+                    @if (Of(VideoKind.Sound).Any()) { <optgroup label="Music and sound">@foreach (var v in Of(VideoKind.Sound)) { <option value="@v.Id" data-kind="Sound">@v.Title (@Show.Length(v.Duration))</option> }</optgroup> }
+                    @if (Of(VideoKind.Picture).Any()) { <optgroup label="Pictures">@foreach (var v in Of(VideoKind.Picture)) { <option value="@v.Id" data-kind="Picture">@v.Title</option> }</optgroup> }
+                </select>
+            </label>
+            <div class="row">
+                <label class="check"><input type="radio" name="place" value="row" checked> After the last piece</label>
+                <label class="check"><input type="radio" name="place" value="over"> On top, as a layer</label>
+                <button class="secondary" name="do" value="add">Add</button>
+            </div>
+        }
+        <div class="row">
+            <button class="secondary" name="do" value="text">Add text</button>
+            <button class="secondary" name="do" value="black">Add a black background</button>
+        </div>
+        <small>Music and sound always go under the pieces. For more, <a href="/">upload MP3, JPEG or other files to your library</a>.</small>
+    </fieldset>
+
+    @if (t.Parts.Any(p => p.VideoId is { } vid && Model.Sources.GetValueOrDefault(vid) is { } v && Editor.IsLens(v)))
+    {
+        <label class="narrow">Each lens of the camera sees, in degrees <input type="number" name="lensAngle" min="150" max="220" value="@t.LensAngle"><small>187 suits recent Insta360 cameras. Change it when edges do not meet.</small></label>
+    }
+
+    <fieldset class="make">
+        <legend>Make the video</legend>
+        <p class="hint">It becomes a new video in your library. @(Model.Balance.Limit is null ? "" : $"You have {Model.Balance.Left:0.#} processing minutes left.")</p>
+        <div class="row">
+            <span><button name="do" value="make:Draft" class="secondary">Quick draft</button><small data-cost>@ProjectModel.About(Model.DraftMinutes)</small></span>
+            <span><button name="do" value="make:Standard">Make the video</button><small data-cost>@ProjectModel.About(Model.Minutes)</small></span>
+            <span><button name="do" value="make:High" class="secondary">Highest quality</button><small data-cost>@ProjectModel.About(Model.HighMinutes)</small></span>
+        </div>
+        @if (around) { <small>The result can be looked around in here, on YouTube, in VLC and with VR glasses. Highest quality is 5760 × 2880; the normal one, 3840 × 1920, plays on more devices.</small> }
+    </fieldset>
+    <p class="plain"><button name="do" value="save">Save</button></p>
+</form>

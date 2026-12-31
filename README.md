@@ -14,13 +14,17 @@ you share them without handing out the files.
 - **Keeps a library.** Accounts by invitation, uploads that survive a dropped connection, playback on phone and computer.
 - **Shares safely.** Links that are view-only, expire, and can have a password and the viewer's name over the picture.
 - **Shows its work.** A [Jobs page](docs/images/jobs.jpg) with live progress and the time left.
+- **Edits.** [Projects](docs/projects.md) put pieces of videos after each other on a timeline, with text, pictures, other
+  videos and music in layers. Your browser shows the result while you edit.
+- **Plays 360 video.** Look around with a mouse, by moving your phone, in a cardboard viewer or with VR glasses. Cut 360 clips
+  for YouTube and VLC straight from Insta360 files.
 - **Handles 360 video and car events.** Joins Insta360 files, finds each [passing car](docs/passing-cars.md), makes a shot
   that follows it, and blurs number plates.
 - **Keeps you in charge.** An [admin page](docs/images/admin.jpg) with processing minutes, storage limits per account, referral
   links, and extra minutes or storage for sale through Stripe.
 - **Finds things again.** Albums, people, dates and search, which only the owner sees.
 - **Looks after itself.** Automatic backups to another drive, two-step sign-in, and a message when a video is finished.
-- **Works with Claude.** An MCP server lets Claude list videos, start restorations and manage shares.
+- **Works with Claude.** An MCP server lets Claude do the same work: restore, edit, cut clips and manage shares.
 - **Stores where you like.** A bundled bucket, any S3-compatible service, or Azure. Each account can also use its own
   S3 bucket.
 
@@ -54,6 +58,7 @@ Only this computer can open the app at first. [Going online](docs/web-app.md#goi
 ## Documentation
 
 - [Web app](docs/web-app.md): settings, limits, selling, storage, sharing, Claude, backups, going online
+- [Projects, clips and 360 viewing](docs/projects.md): the timeline, layers, 360 clips, Cardboard and VR glasses
 - [360 video and passing cars](docs/passing-cars.md): joining Insta360 files, shots of each car, blurring plates
 - [Restoration worker](docs/worker.md): requirements and setup
 - [Command-line tool](docs/command-line.md): restoring without the web app, and every setting

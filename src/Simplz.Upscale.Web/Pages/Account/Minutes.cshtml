@@ -3,7 +3,7 @@
 @{ ViewData["Title"] = "Processing minutes"; var b = Model.Balance; string M(decimal m) => m.ToString("#,0.#", System.Globalization.CultureInfo.InvariantCulture); }
 <p><a href="/account/plan">Minutes and storage</a></p>
 <h1>Processing minutes</h1>
-<p class="hint">Minutes count while the restoration PC works on your videos, previews included. Jobs that fail are free.</p>
+<p class="hint">Minutes count while the restoration PC or this server works on your videos: restorations, previews, projects, clips, 360 video and passing cars. Work that fails is free, and so are uploading and watching.</p>
 @if (b.Limit is { } limit)
 {
     <p><strong>@M(b.Left) minutes left</strong></p>
@@ -29,12 +29,12 @@ else
     </section>
 }
 <h2>History</h2>
-@if (Model.Entries.Count == 0) { <p class="hint">Nothing yet.</p> }
-@foreach (var e in Model.Entries)
+@if (Model.Lines.Count == 0) { <p class="hint">Nothing yet.</p> }
+@foreach (var (e, what) in Model.Lines)
 {
     <div class="share">
         <strong>@(e.JobId is null ? (e.Extra > 0 ? "+" : "") + M(e.Extra) : M(e.Minutes)) min</strong>
-        <small>@(e.JobId is null ? e.Note : (Model.Titles.TryGetValue(e.JobId.Value, out var title) ? $"Restoring “{title}”" : e.Note != "" ? e.Note : "Restoring a deleted video") + (e.FromAllowance == 0 && e.Extra == 0 ? ", free" : "")) · @e.Created.ToString("d MMM yyyy")</small>
+        <small>@(what + (e.JobId is not null && e.FromAllowance == 0 && e.Extra == 0 ? ", free" : "")) · @e.Created.ToString("d MMM yyyy")</small>
     </div>
 }
 @section Scripts { <script src="/player.js" asp-append-version="true" defer></script> }

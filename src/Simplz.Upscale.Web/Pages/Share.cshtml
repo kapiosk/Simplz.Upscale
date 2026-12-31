@@ -27,6 +27,7 @@ else
     @if (Model.Player is not null)
     {
         <script src="/hls.light.min.js" asp-append-version="true" defer></script>
+        @if (Model.Player.Is360) { <script src="/view.js" asp-append-version="true" defer></script><script src="/around.js" asp-append-version="true" defer></script> }
         <script src="/player.js" asp-append-version="true" defer></script>
     }
 }

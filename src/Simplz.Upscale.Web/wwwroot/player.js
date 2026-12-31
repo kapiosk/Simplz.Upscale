@@ -50,4 +50,7 @@ for (const button of document.querySelectorAll('[data-copy]')) button.addEventLi
     setTimeout(() => button.textContent = 'Copy', 2000);
 });
 for (const form of document.querySelectorAll('[data-confirm]')) form.addEventListener('submit', e => { if (!confirm(form.dataset.confirm)) e.preventDefault(); });
-if (document.querySelector('[data-pending=true]')) setInterval(() => location.reload(), 10000);
+// Shows progress, but never while someone is watching or filling in a form.
+let busy = false;
+document.addEventListener('input', () => busy = true);
+if (document.querySelector('[data-pending=true]')) setInterval(() => { if (!busy && !document.hidden && (!video || video.paused) && !document.querySelector('details[open]')) location.reload(); }, 10000);

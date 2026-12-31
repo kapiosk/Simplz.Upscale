@@ -1,0 +1,24 @@
+@page "/projects"
+@model ProjectsModel
+@{ ViewData["Title"] = "Projects"; }
+<h1>Projects</h1>
+<p class="hint">Put pieces of your videos after each other, and add text, pictures and music. Your originals never change.</p>
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
+<form method="post" class="row new">
+    <label>New project <input name="title" maxlength="150" placeholder="Summer 1987" required></label>
+    <button>Start</button>
+</form>
+@if (Model.Cards.Count == 0)
+{
+    <p class="empty">No projects yet. Start one here, or tick videos in the <a href="/?select=true">library</a> and choose Make a project.</p>
+}
+<ul class="grid">
+    @foreach (var card in Model.Cards)
+    {
+        <li><a href="/project/@card.Project.Id">
+            <div class="thumb">@if (card.Ticket is not null) { <img src="/media/@card.Ticket/poster.jpg" alt="" loading="lazy"> }<span class="length">@Show.Length(card.Timeline.Length)</span></div>
+            <strong>@card.Project.Title</strong>
+            <small>Changed @card.Project.Changed.ToString("d MMM yyyy")</small>
+        </a></li>
+    }
+</ul>

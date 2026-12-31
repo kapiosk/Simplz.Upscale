@@ -7,10 +7,11 @@ using Microsoft.EntityFrameworkCore;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 using Simplz.Upscale.Web.Storage;
+using Simplz.Upscale.Web.Timelines;
 
 namespace Simplz.Upscale.Web.Cars;
 
-/// <summary>Does the edits of 360 videos and passing cars, one at a time. Originals are only read; results are new videos.</summary>
+/// <summary>Does the work on projects, clips, 360 videos and passing cars, one at a time. Originals are only read; results are new videos.</summary>
 public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, Processor processor, IConfiguration config, ILogger<Editor> log) : BackgroundService
 {
     private const int ThumbWidth = 550, ThumbHeight = 240, CropWidth = 320, CropHeight = 192, MaxWaiting = 10;
@@ -27,28 +28,28 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
 
     // ---------------------------------------------------------------- what the pages use
 
-    public static Task<EditJob?> OpenJobAsync(AppDb db, Guid video, CancellationToken ct = default) => db.Edits.AsNoTracking().Where(j => j.VideoId == video)
+    public static Task<EditJob?> OpenJobAsync(AppDb db, Guid video, CancellationToken ct = default) => db.Edits.AsNoTracking().Where(j => j.VideoId == video && j.ProjectId == null)
         .OrderByDescending(j => j.Status == RestoreStatus.Queued || j.Status == RestoreStatus.Running).ThenByDescending(j => j.Created).FirstOrDefaultAsync(ct);
 
     public async Task AddAsync(AppDb db, Credits credits, Video video, EditJob job)
     {
-        if (video.Status != VideoStatus.Ready || video.IsPreview) throw new Library.RuleException("This video cannot be edited.");
+        if (video.Status != VideoStatus.Ready || video.IsPreview || (video.Kind != VideoKind.Video && job.Kind != EditKind.Project)) throw new Library.RuleException("This video cannot be edited.");
         if (await db.Edits.CountAsync(j => j.Video!.OwnerId == video.OwnerId && j.Status == RestoreStatus.Queued) >= MaxWaiting)
             throw new Library.RuleException("There is a lot waiting already. Let some of it finish first.");
         if (!(await credits.BalanceAsync(video.OwnerId)).CanStart) throw new Library.RuleException("You have no processing minutes left. Your monthly minutes start again on the 1st.");
-        if (job.Kind is EditKind.Mark360 or EditKind.Join360 or EditKind.Export && await Stores.CurrentAsync(db, video.OwnerId) is null && (await credits.SpaceAsync(video.OwnerId)).IsFull)
+        if (job.Kind is EditKind.Mark360 or EditKind.Join360 or EditKind.Export or EditKind.Clip or EditKind.Project && await Stores.CurrentAsync(db, video.OwnerId) is null && (await credits.SpaceAsync(video.OwnerId)).IsFull)
             throw new Library.RuleException("Your storage is full, so there is no room for the result.");
         (job.Id, job.VideoId, job.Created) = (Guid.NewGuid(), video.Id, DateTimeOffset.UtcNow);
         db.Edits.Add(job);
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
-            throw new Library.RuleException("This video is already being worked on.");
+            throw new Library.RuleException(job.ProjectId is null ? "This video is already being worked on." : "The video of this project is already being made.");
         }
         _signal.Release();
     }
 
-    public static Task<int> CancelAsync(AppDb db, Guid video) => db.Edits.Where(j => j.VideoId == video && (j.Status == RestoreStatus.Queued || j.Status == RestoreStatus.Running))
+    public static Task<int> CancelAsync(AppDb db, Guid video) => db.Edits.Where(j => j.VideoId == video && j.ProjectId == null && (j.Status == RestoreStatus.Queued || j.Status == RestoreStatus.Running))
         .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, RestoreStatus.Cancelled));
 
     /// <summary>Insta360 cameras save each lens in a file of its own: VID_date_time_00_number and VID_date_time_10_number.</summary>
@@ -113,7 +114,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
         finally { _lastUse = DateTime.UtcNow; }
 
         db.ChangeTracker.Clear();
-        await db.Edits.Where(j => j.Id == job.Id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Seconds, clock.Elapsed.TotalSeconds).SetProperty(j => j.Error, error), ct);
+        await db.Edits.Where(j => j.Id == job.Id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Seconds, clock.Elapsed.TotalSeconds).SetProperty(j => j.Error, error).SetProperty(j => j.Ended, DateTimeOffset.UtcNow), ct);
         await db.Edits.Where(j => j.Id == job.Id && j.Status == RestoreStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, status).SetProperty(j => j.Percent, 100).SetProperty(j => j.Stage, ""), ct);
         if (await db.Edits.AsNoTracking().FirstOrDefaultAsync(j => j.Id == job.Id, ct) is { } ended) await credits.ChargeAsync(ended, video.OwnerId, ct);
         else await (await stores.OfAsync(video, ct)).DeleteFolderAsync(video.Folder, ct); // the video was deleted meanwhile
@@ -135,6 +136,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
         }
 
         if (job.Kind is EditKind.Mark360 or EditKind.Join360) { await Make360Async(db, credits, job, video, Report, ct); return; }
+        if (job.Kind is EditKind.Clip or EditKind.Project) { await RenderAsync(db, credits, job, video, Report, ct); return; }
 
         var project = await db.Cars.FirstOrDefaultAsync(p => p.VideoId == video.Id, ct);
         if (project is null && job.Kind != EditKind.Scan) throw new Library.RuleException("Look for movement first.");
@@ -148,11 +150,11 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
     }
 
     /// <summary>Brings the original to this disk. It stays for a while, because the next step usually needs it again.</summary>
-    private async Task<string> SourceAsync(Video video, Func<string, double, Task> report, CancellationToken ct, Guid? keep = null)
+    private async Task<string> SourceAsync(Video video, Func<string, double, Task> report, CancellationToken ct, params Guid[] keep)
     {
         var file = Path.Combine(_work, $"source-{video.Id:N}");
         if (File.Exists(file)) return file;
-        foreach (var old in Directory.GetFiles(_work, "source-*").Where(f => keep is null || !f.Contains(keep.Value.ToString("N"), StringComparison.Ordinal))) File.Delete(old);
+        foreach (var old in Directory.GetFiles(_work, "source-*").Where(f => !keep.Any(k => f.Contains(k.ToString("N"), StringComparison.Ordinal)))) File.Delete(old);
         await using (var input = await (await stores.OfAsync(video, ct)).OpenAsync(video.OriginalPath, 0, null, ct) ?? throw new Library.RuleException("The original file is missing."))
         await using (var output = File.Create(file + ".part"))
         {
@@ -464,7 +466,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
             if (Lens.Match(video.FileName).Groups[2].Value == "10") (video, other) = (other, video);
             name = Lens.Match(video.FileName).Groups[1].Value;
             var left = await SourceAsync(video, report, ct);
-            var right = await SourceAsync(other, report, ct, keep: video.Id);
+            var right = await SourceAsync(other, report, ct, video.Id);
             input = Path.Combine(_work, "joined.mp4");
             await StitchAsync(await Clip.ReadAsync(left, ct), right, job.LensAngle, input, _threads, part => report("Joining the two lenses", part), ct);
             title = $"{name} (360)";
@@ -475,7 +477,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
             await report("Marking it as 360 video", 0.99);
             await Spherical.TagAsync(input, output, ct);
             if (job.Kind == EditKind.Join360) File.Delete(input);
-            await AddVideoAsync(db, credits, video, output, $"{name}_360.mp4", title, ct);
+            await AddVideoAsync(db, credits, video, output, $"{name}_360.mp4", title, ct, job);
         }
         finally { File.Delete(output); }
     }
@@ -500,7 +502,63 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
         finally { if (!process.HasExited) process.Kill(true); }
     }
 
-    private async Task AddVideoAsync(AppDb db, Credits credits, Video source, string file, string fileName, string title, CancellationToken ct)
+    /// <summary>Makes the video of a project, or cuts a piece out of one video.</summary>
+    private async Task RenderAsync(AppDb db, Credits credits, EditJob job, Video video, Func<string, double, Task> report, CancellationToken ct)
+    {
+        var timeline = Timeline.Read(job.Plan!);
+        var used = timeline.Used.ToList();
+        var videos = await db.Videos.AsNoTracking().Where(v => used.Contains(v.Id) && v.OwnerId == video.OwnerId && v.Status == VideoStatus.Ready).ToListAsync(ct);
+        if (videos.Count < used.Count) throw new Library.RuleException("Something this project uses is no longer in your library.");
+        var pairs = new List<(Guid Id, Video Main, Video? Other)>();
+        foreach (var v in videos)
+        {
+            if (!IsLens(v)) { pairs.Add((v.Id, v, null)); continue; }
+            var other = await OtherLensAsync(db, v) ?? throw new Library.RuleException($"The file of the other lens of “{v.Title}” is missing.");
+            pairs.Add(Lens.Match(v.FileName).Groups[2].Value == "10" ? (v.Id, other, v) : (v.Id, v, other));
+        }
+        var files = pairs.SelectMany(p => (Video?[])[p.Main, p.Other]).OfType<Video>().DistinctBy(v => v.Id).ToList();
+        if (new DriveInfo(_work).AvailableFreeSpace < files.Sum(f => f.Size) + (5L << 30)) throw new Library.RuleException("The server has too little free disk space for this project.");
+
+        var folder = Path.Combine(_work, "render");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var keep = files.Select(f => f.Id).ToArray();
+            var sources = new Dictionary<Guid, Renderer.Source>();
+            foreach (var (id, main, other) in pairs)
+            {
+                var file = await SourceAsync(main, report, ct, keep);
+                var second = other is null ? null : await SourceAsync(other, report, ct, keep);
+                if (main.Kind == VideoKind.Picture) { File.Copy(file, file = Path.Combine(folder, $"{id:N}")); sources[id] = new(file, null, main.Kind, false, false, "", 0, 1); }
+                else if (main.Kind == VideoKind.Sound) sources[id] = new(file, null, main.Kind, false, true, "", 0, 1);
+                else
+                {
+                    var clip = await Clip.ReadAsync(file, ct);
+                    sources[id] = new(file, second, main.Kind, main.Is360, clip.HasSound, clip.Colours, clip.RateUp, clip.RateDown);
+                }
+            }
+            var made = Path.Combine(folder, "made.mp4");
+            // A piece of an ordinary video keeps the size it has.
+            (int, int)? size = job.Kind == EditKind.Clip && timeline.Shape == Shape.Wide && !video.Is360 && !IsLens(video) ? (Math.Max(2, video.Width / 2 * 2), Math.Max(2, video.Height / 2 * 2)) : null;
+            if (size is not null && await Clip.ReadAsync(sources[video.Id].File, ct) is var own && own.Width < own.Height != video.Width < video.Height) size = (size.Value.Item2, size.Value.Item1);
+            await Renderer.RunAsync(timeline, job.Quality, sources, folder, made, _threads, part => report("Making the video", part), ct, size);
+            if (timeline.Shape == Shape.Around)
+            {
+                var tagged = Path.Combine(folder, "tagged.mp4");
+                await Spherical.TagAsync(made, tagged, ct);
+                made = tagged;
+            }
+            var title = job.Kind == EditKind.Clip ? $"{Short(video.Title)} ({Times.Write(timeline.Parts[0].From)} to {Times.Write(timeline.Parts[0].To)})"
+                : await db.Projects.Where(p => p.Id == job.ProjectId).Select(p => p.Title).FirstAsync(ct);
+            if (job.Quality == Quality.Draft) title += " (draft)";
+            await report("", 0);
+            await AddVideoAsync(db, credits, video, made, $"{title.Replace(':', '.')}{(timeline.Shape == Shape.Around ? "_360" : "")}.mp4", title, ct, job);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    private async Task AddVideoAsync(AppDb db, Credits credits, Video source, string file, string fileName, string title, CancellationToken ct, EditJob? job = null)
     {
         var video = new Video
         {
@@ -510,6 +568,7 @@ public sealed partial class Editor(IServiceScopeFactory scopes, Stores stores, P
         };
         if (video.StorageId is null && !(await credits.SpaceAsync(source.OwnerId, ct)).Fits(video.Size)) throw new Library.RuleException("Your storage is full, so there is no room for the result.");
         await Import.StoreAsync(db, stores, video, file);
+        if (job is not null) await db.Edits.Where(e => e.Id == job.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.ResultId, video.Id), ct);
         processor.Wake();
     }
 

@@ -9,9 +9,9 @@ using Simplz.Upscale.Web.Restore;
 namespace Simplz.Upscale.Web.Pages;
 
 /// <summary>What the list of jobs shows, for one video or for the whole library.</summary>
-public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance, List<EditJob>? Edits = null);
+public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance, List<EditJob>? Edits = null, Dictionary<Guid, string>? Projects = null);
 
-public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Credits credits) : PageModel
+public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Credits credits, Timelines.Projects projects) : PageModel
 {
     public JobsView View { get; private set; } = null!;
 
@@ -29,10 +29,11 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostStopEditAsync(Guid video)
+    public async Task<IActionResult> OnPostStopEditAsync(Guid video, Guid? project)
     {
         var me = Access.UserId(User);
-        if (await db.Videos.AnyAsync(v => v.Id == video && v.OwnerId == me)) await Editor.CancelAsync(db, video);
+        if (project is { } id) { if (await projects.FindAsync(id, me) is not null) await projects.StopAsync(id); }
+        else if (await db.Videos.AnyAsync(v => v.Id == video && v.OwnerId == me)) await Editor.CancelAsync(db, video);
         return RedirectToPage();
     }
 
@@ -51,6 +52,6 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
         var edits = await db.Edits.AsNoTracking().Include(e => e.Video)
             .Where(e => e.Video!.OwnerId == me && (e.Status == RestoreStatus.Running || e.Status == RestoreStatus.Queued || e.Created > recent))
             .OrderBy(e => e.Status == RestoreStatus.Running ? 0 : e.Status == RestoreStatus.Queued ? 1 : 2).ThenByDescending(e => e.Created).Take(30).ToListAsync();
-        View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me), edits);
+        View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me), edits, await db.Projects.Where(p => p.OwnerId == me).ToDictionaryAsync(p => p.Id, p => p.Title));
     }
 }

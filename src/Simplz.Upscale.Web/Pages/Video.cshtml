@@ -5,7 +5,7 @@
 @if (video.Status == VideoStatus.Ready)
 {
     <partial name="_Player" model="Model.Player" />
-    <p class="facts">@Show.Length(video.Duration) · @video.Width × @video.Height · @Show.Size(video.Size)
+    <p class="facts">@Model.Facts
         @if (!Model.Player.Download) { <span>View only</span> }
         else { <a href="/media/@Model.Player.Ticket/download">@video.DownloadLabel</a> }
     </p>
@@ -24,36 +24,87 @@ else
     <p class="facts">@(video.IsPreview ? "Original on the left, restored on the right." : "Restored version.")
         <a href="/video/@source.Id">See the original</a>@if (video.IsPreview) { <text> · </text><a href="/restore/@source.Id">Back to restoring</a> }</p>
 }
+@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 @if (Model.IsOwner && !video.IsPreview && video.Status == VideoStatus.Ready)
 {
-    <p class="row"><a class="button" href="/restore/@video.Id">Restore this video</a> <a class="button secondary" href="/cars/@video.Id">Find passing cars</a></p>
-    @if (Model.Edit is { Status: RestoreStatus.Queued or RestoreStatus.Running, Kind: EditKind.Join360 or EditKind.Mark360 } edit)
+    var lens = Simplz.Upscale.Web.Cars.Editor.IsLens(video); var around = video.Is360 || lens;
+    if (Model.Edit is { } edit && (edit.Status is RestoreStatus.Queued or RestoreStatus.Running))
     {
         <div class="notice" data-pending="true">
+            <strong>@Simplz.Upscale.Web.Cars.CarSteps.Name(edit.Kind)</strong>
             <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
-            <p>@(edit.Status == RestoreStatus.Queued ? "Waiting for its turn" : edit.Stage) · @edit.Percent%. The result will be a new video in your library.</p>
+            <p>@(edit.Status == RestoreStatus.Queued ? "Waiting for its turn" : $"{edit.Stage} · {edit.Percent}%")@(TimeLeft.Of(edit) is { } left ? $" · {left}" : "")@(edit.Kind is EditKind.Clip or EditKind.Join360 or EditKind.Mark360 ? ". The result will be a new video in your library." : "")</p>
             <form method="post" asp-page-handler="StopEdit"><button class="link danger">Stop</button></form>
         </div>
     }
-    else
+    else if (Model.Edit is { Kind: EditKind.Clip or EditKind.Join360 or EditKind.Mark360 } last && last.Ended > DateTimeOffset.UtcNow.AddDays(-1))
     {
-        if (Model.Edit is { Kind: EditKind.Join360 or EditKind.Mark360, Status: RestoreStatus.Failed } failed) { <p class="error" role="alert">@failed.Error</p> }
-        if (Model.OtherLens is not null)
+        if (last.Status == RestoreStatus.Failed) { <p class="error" role="alert">@last.Error</p> }
+        else if (last.ResultId is { } made) { <p class="notice">@(last.Kind == EditKind.Clip ? "Your clip is ready." : "Your 360 video is ready.") <a href="/video/@made">Watch it</a></p> }
+    }
+    <section class="actions" aria-label="What you can do with it">
+        @if (video.Kind == VideoKind.Video)
         {
-            <form method="post" asp-page-handler="Join" class="share stack">
-                <div><strong>One lens of a 360 camera</strong><small>The other lens is in your library too. Joined, they make one 360 video. This takes longer than the recording.</small></div>
-                <label>Each lens sees, in degrees <input type="number" name="angle" min="150" max="220" value="187" required><small>187 suits recent Insta360 cameras. Change it when edges do not meet.</small></label>
-                <button>Join into a 360 video</button>
+            <details class="share" id="cut">
+                <summary>Cut out a clip<small>@(around ? "A 360 clip for YouTube, VLC and VR glasses, or an ordinary video that looks one way" : "Save the best part as a video of its own")</small></summary>
+                <form method="post" asp-page-handler="Clip" class="stack" id="clip">
+                    <div class="fields">
+                        <label>From <input name="from" value="0:00" inputmode="decimal" required></label>
+                        <label>To <input name="to" value="@Simplz.Upscale.Web.Timelines.Times.Write(Math.Min(video.Duration, 30))" inputmode="decimal" required></label>
+                    </div>
+                    <div class="row"><button type="button" class="link" data-now="from" hidden>Start where the player is</button><button type="button" class="link" data-now="to" hidden>End where the player is</button></div>
+                    @if (around)
+                    {
+                        <div class="presets">
+                            <label><input type="radio" name="flat" value="false" checked><span>360 clip<small>You can look around in it, here, on YouTube, in VLC and with VR glasses</small></span></label>
+                            <label><input type="radio" name="flat" value="true"><span>Ordinary video<small>Looks in one direction and plays everywhere</small></span></label>
+                        </div>
+                        <div class="fields">
+                            <label>Look to the right, degrees <input type="number" name="yaw" min="-180" max="180" value="0"><small>For a 360 clip this is where it starts looking</small></label>
+                            <label>Look up, degrees <input type="number" name="pitch" min="-90" max="90" value="0"><small>Ordinary video only</small></label>
+                            <label>Width of the view, degrees <input type="number" name="field" min="30" max="140" value="90"><small>Ordinary video only</small></label>
+                            <label>Shape <select name="shape"><option value="Wide">Wide, 16:9</option><option value="Tall">Tall, for phones</option><option value="Square">Square</option></select><small>Ordinary video only</small></label>
+                            <label>Quality <select name="quality"><option value="Standard">Plays everywhere (360: 3840 × 1920)</option><option value="High">Highest (360: 5760 × 2880)</option></select></label>
+                            @if (lens) { <label>Each lens sees, in degrees <input type="number" name="angle" min="150" max="220" value="187"><small>187 suits recent Insta360 cameras. Change it when edges do not meet.</small></label> }
+                        </div>
+                        <div class="row"><button type="button" class="link" data-look hidden>Look where the player looks</button></div>
+                    }
+                    <button>Make the clip</button>
+                    <small>A minute of clip takes @Simplz.Upscale.Web.Pages.ProjectModel.About(Model.ClipMinutes) of processing.</small>
+                </form>
+            </details>
+        }
+        <details class="share">
+            <summary>Use it in a project<small>Put it together with other videos, text and music</small></summary>
+            <form method="post" asp-page-handler="Project" class="stack">
+                <label>Project <select name="project"><option value="">A new project</option>@foreach (var p in Model.Projects) { <option value="@p.Id">@p.Title</option> }</select></label>
+                <button>Open it there</button>
             </form>
-        }
-        else if (Simplz.Upscale.Web.Cars.Editor.IsLens(video)) { <p class="notice">This is one lens of a 360 camera. Add the file of the other lens too, and you can join them here.</p> }
-        else if (video.Width == 2 * video.Height && !video.Is360)
+        </details>
+        @if (video.Kind == VideoKind.Video && !around)
         {
-            <form method="post" asp-page-handler="Mark" class="share"><strong>Is this a 360 video?</strong><small>It has the shape of one but is not marked, so players show it flat. This adds a marked copy to your library.</small><button class="link">Add a copy marked as 360 video</button></form>
+            <a class="share" href="/restore/@video.Id"><strong>Improve the picture</strong><small>Repair colours, remove noise and make it larger and clearer</small></a>
         }
+        @if (video.Kind == VideoKind.Video)
+        {
+            <a class="share" href="/cars/@video.Id"><strong>Find passing cars</strong><small>A shot of each car, with number plates blurred</small></a>
+        }
+        @if (video.Is360) { <a class="share" href="/restore/@video.Id"><strong>Improve the picture</strong><small>Works on the flat map of a 360 video; the result has to be marked as 360 again</small></a> }
+    </section>
+    @if (Model.OtherLens is not null)
+    {
+        <form method="post" asp-page-handler="Join" class="share stack">
+            <div><strong>One lens of a 360 camera</strong><small>The other lens is in your library too. Joined, they make one 360 video of the whole recording. This takes longer than the recording. For a part of it, cut out a clip instead.</small></div>
+            <label>Each lens sees, in degrees <input type="number" name="angle" min="150" max="220" value="187" required><small>187 suits recent Insta360 cameras. Change it when edges do not meet.</small></label>
+            <button>Join into a 360 video</button>
+        </form>
+    }
+    else if (lens) { <p class="notice">This is one lens of a 360 camera. Add the file of the other lens too, and you can join them here.</p> }
+    else if (video.Kind == VideoKind.Video && video.Width == 2 * video.Height && !video.Is360)
+    {
+        <form method="post" asp-page-handler="Mark" class="share"><strong>Is this a 360 video?</strong><small>It has the shape of one but is not marked, so players show it flat. This adds a marked copy to your library.</small><button class="link">Add a copy marked as 360 video</button></form>
     }
 }
-@if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 @if (Model.IsOwner)
 {
     <div class="columns">
@@ -104,7 +155,7 @@ else
                     <form method="post" asp-page-handler="Revoke" asp-route-user="@grant.UserId"><button class="link danger">Stop sharing</button></form>
                 </div>
             }
-            <h2>Video</h2>
+            <h2>Title and details</h2>
             <form method="post" asp-page-handler="Rename" class="stack">
                 <label>Title <input name="title" value="@video.Title" maxlength="200" required></label>
                 <button class="secondary">Save title</button>
@@ -127,5 +178,8 @@ else
 @section Scripts {
     <script src="/hls.light.min.js" asp-append-version="true" defer></script>
     <script src="/people.js" asp-append-version="true" defer></script>
+    @if (video.Is360) { <script src="/view.js" asp-append-version="true" defer></script><script src="/around.js" asp-append-version="true" defer></script> }
+    else if (Model.IsOwner) { <script src="/view.js" asp-append-version="true" defer></script> }
     <script src="/player.js" asp-append-version="true" defer></script>
+    @if (Model.IsOwner) { <script src="/clip.js" asp-append-version="true" defer></script> }
 }

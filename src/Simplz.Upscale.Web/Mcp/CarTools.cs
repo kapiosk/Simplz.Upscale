@@ -197,7 +197,7 @@ public sealed class CarTools(SiteAddress address, AppDb db, Editor editor, Credi
         return await GetPassingCars(videoId);
     }
 
-    [McpServerTool(Name = "stop_video_step", Destructive = true, Idempotent = true, OpenWorld = false), Description("Stops the waiting or running step of 360 video or passing cars on this video. The progress of that step is lost.")]
+    [McpServerTool(Name = "stop_video_step", Destructive = true, Idempotent = true, OpenWorld = false), Description("Stops the waiting or running clip, 360 video or step of passing cars on this video. The progress of that step is lost.")]
     public async Task<string> StopVideoStep(Guid videoId)
     {
         LibraryTools.RequireChange(Http);

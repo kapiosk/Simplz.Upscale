@@ -18,7 +18,7 @@ public sealed class ShareModel(AppDb db, Access access) : PageModel
     public async Task OnGetAsync(string token)
     {
         if (!await LoadAsync(token) || !access.IsUnlocked(HttpContext, Link!)) return;
-        Player = new PlayerModel(access.LinkTicket(HttpContext, Link!), Link!.AllowDownload, Link.Watermark ? Link.Label : null);
+        Player = new PlayerModel(access.LinkTicket(HttpContext, Link!), Link!.AllowDownload, Link.Watermark ? Link.Label : null, Link.Video!.Is360);
         await db.Links.Where(l => l.Id == Link.Id).ExecuteUpdateAsync(s =>
             s.SetProperty(l => l.Views, l => l.Views + 1).SetProperty(l => l.LastViewed, DateTimeOffset.UtcNow));
     }

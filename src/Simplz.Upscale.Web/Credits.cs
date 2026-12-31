@@ -61,9 +61,22 @@ public sealed class Credits(AppDb db)
         await using var change = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7202)", ct);
         if (await db.Credits.AnyAsync(c => c.JobId == job.Id, ct)) return;
-        await RecordAsync(job.Id, owner, job.Seconds, job.Status == RestoreStatus.Failed, "Editing a video", ct);
+        var what = job.ProjectId is { } project ? await db.Projects.Where(p => p.Id == project).Select(p => p.Title).FirstOrDefaultAsync(ct) : await db.Videos.Where(v => v.Id == job.VideoId).Select(v => v.Title).FirstOrDefaultAsync(ct);
+        await RecordAsync(job.Id, owner, job.Seconds, job.Status == RestoreStatus.Failed, $"{Cars.CarSteps.Name(job.Kind)}: “{what}”", ct);
         await db.SaveChangesAsync(ct);
         await change.CommitAsync(ct);
+    }
+
+    public sealed record Line(CreditEntry Entry, string What);
+
+    /// <summary>The last changes of the balance, each with what it was for.</summary>
+    public async Task<List<Line>> HistoryAsync(string userId, int most)
+    {
+        var entries = await db.Credits.AsNoTracking().Where(c => c.UserId == userId).OrderByDescending(c => c.Created).Take(most).ToListAsync();
+        var jobs = entries.Select(e => e.JobId).OfType<Guid>().ToList();
+        var titles = await db.Jobs.Where(j => jobs.Contains(j.Id)).Select(j => new { j.Id, j.Video!.Title, Preview = j.PreviewAt != null }).ToDictionaryAsync(j => j.Id);
+        return [.. entries.Select(e => new Line(e, e.JobId is null || e.Note != "" ? e.Note
+            : titles.TryGetValue(e.JobId.Value, out var job) ? $"{(job.Preview ? "Preview of restoring" : "Restoring")} “{job.Title}”" : "Restoring a deleted video"))];
     }
 
     private async Task RecordAsync(Guid jobId, string owner, double seconds, bool free, string note, CancellationToken ct)

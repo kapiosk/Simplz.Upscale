@@ -15,6 +15,7 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : IdentityUserContext
     public DbSet<VideoGrant> Grants => Set<VideoGrant>();
     public DbSet<RestoreJob> Jobs => Set<RestoreJob>();
     public DbSet<EditJob> Edits => Set<EditJob>();
+    public DbSet<Project> Projects => Set<Project>();
     public DbSet<CarProject> Cars => Set<CarProject>();
     public DbSet<AccessToken> Tokens => Set<AccessToken>();
     public DbSet<AccountStorage> Storages => Set<AccountStorage>();
@@ -52,6 +53,7 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : IdentityUserContext
             e.HasOne<AccountStorage>().WithMany().HasForeignKey(v => v.StorageId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(v => v.Parts).WithOne().HasForeignKey(p => p.VideoId);
             e.Property(v => v.Status).HasConversion<string>();
+            e.Property(v => v.Kind).HasConversion<string>().HasDefaultValue(VideoKind.Video);
             e.HasIndex(v => v.Status);
             e.HasOne(v => v.Source).WithMany().HasForeignKey(v => v.SourceId).OnDelete(DeleteBehavior.SetNull);
         });
@@ -90,7 +92,16 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : IdentityUserContext
             e.Property(j => j.Status).HasConversion<string>();
             e.HasIndex(j => j.Status);
             // At most one open edit for each video, also when a button is pressed twice.
-            e.HasIndex(j => j.VideoId).IsUnique().HasFilter("\"Status\" IN ('Queued', 'Running')").HasDatabaseName("IX_Edits_OneOpen");
+            e.HasIndex(j => j.VideoId).IsUnique().HasFilter("\"Status\" IN ('Queued', 'Running') AND \"ProjectId\" IS NULL").HasDatabaseName("IX_Edits_OneOpen");
+            e.HasIndex(j => j.ProjectId).IsUnique().HasFilter("\"Status\" IN ('Queued', 'Running') AND \"ProjectId\" IS NOT NULL").HasDatabaseName("IX_Edits_OneOpenProject");
+            e.Property(j => j.Quality).HasConversion<string>().HasDefaultValue(Timelines.Quality.Standard).HasSentinel(Timelines.Quality.Standard);
+            e.HasOne<Project>().WithMany().HasForeignKey(j => j.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(j => j.Result).WithMany().HasForeignKey(j => j.ResultId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<Project>(e =>
+        {
+            e.HasOne<AppUser>().WithMany().HasForeignKey(p => p.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            e.PrimitiveCollection(p => p.Before).HasDefaultValueSql("'{}'");
         });
         model.Entity<CarProject>(e =>
         {

@@ -14,12 +14,12 @@ namespace Simplz.Upscale.Web.Mcp;
 public sealed class LibraryTools(SiteAddress address, AppDb db, Library library, WorkerState worker, Pictures pictures, IHttpContextAccessor http)
 {
     public sealed record VideoInfo(Guid Id, string Title, string Status, string Length, string PictureSize, string FileSize, string Owner,
-        Guid? RestoredFrom, bool Is360, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People, bool? Described);
+        Guid? RestoredFrom, string Kind, bool Is360, int ActiveShares, string Page, string? Filmed, List<string>? Albums, List<string>? People, bool? Described);
     public sealed record LinkInfo(Guid LinkId, string For, string Url, DateTimeOffset? Expires, bool Expired, bool ViewOnly, bool HasPassword, bool NameOverVideo, int TimesOpened);
     public sealed record AccountShare(string Email, string Name, bool ViewOnly);
     public sealed record JobInfo(Guid JobId, Guid VideoId, string Kind, string Status, int Percent, string? Stage, string? TimeLeft, string? Error, string Settings, Guid? ResultVideoId, string? ResultPage);
     public sealed record VideoDetails(VideoInfo Video, List<LinkInfo> Links, List<AccountShare> Accounts, List<JobInfo> RecentJobs);
-    public sealed record StepInfo(Guid VideoId, string Title, string Step, string Status, int Percent, string? Stage, string? TimeLeft, string? Error, DateTimeOffset Started);
+    public sealed record StepInfo(Guid VideoId, string Title, string Step, string Status, int Percent, string? Stage, string? TimeLeft, string? Error, DateTimeOffset Started, Guid? ProjectId, Guid? ResultVideoId);
     public sealed record JobList(string Worker, List<JobInfo> Jobs, List<StepInfo> VideoSteps);
     public sealed record NewLink(LinkInfo Link, string? Password);
 
@@ -97,7 +97,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         return Describe(await MineAsync(videoId));
     }
 
-    [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected. Steps for 360 video and passing cars, which do not need that PC, are listed apart.")]
+    [McpServerTool(Name = "list_jobs", ReadOnly = true, OpenWorld = false), Description("Shows the user's restoration jobs and their progress, newest first, and whether the restoration PC is connected. Clips, projects, 360 video and passing cars, which do not need that PC, are listed apart as video steps.")]
     public async Task<JobList> ListJobs([Description("Leave out finished, failed and cancelled jobs")] bool onlyUnfinished = false)
     {
         var me = Me;
@@ -106,7 +106,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
         var steps = await db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me && (!onlyUnfinished || e.Status == RestoreStatus.Queued || e.Status == RestoreStatus.Running))
             .OrderByDescending(e => e.Created).Take(30).ToListAsync();
         return new JobList(!worker.IsConnected ? "Not connected; jobs start when it is back" : worker.IsOutdated ? "Connected, but its program is too old for some waiting jobs; the user has to update it" : worker.PreviewsOnly ? "Busy with another batch; only previews run now" : "Connected", [.. jobs.Select(Describe)],
-            [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, TimeLeft.Of(e), e.Error, e.Created))]);
+            [.. steps.Select(e => new StepInfo(e.VideoId, e.Video!.Title, Cars.CarSteps.Name(e.Kind), e.Status.ToString(), e.Percent, e.Stage is "" ? null : e.Stage, TimeLeft.Of(e), e.Error, e.Created, e.ProjectId, e.ResultId))]);
     }
 
     [McpServerTool(Name = "start_restoration", Destructive = false, Idempotent = false, OpenWorld = false), Description(
@@ -216,7 +216,7 @@ public sealed class LibraryTools(SiteAddress address, AppDb db, Library library,
     }
 
     private VideoInfo Describe(Video v) => new(v.Id, v.Title, v.Status.ToString(), Pages.Show.Length(v.Duration), $"{v.Width} x {v.Height}", Pages.Show.Size(v.Size),
-        v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null, v.Is360,
+        v.OwnerId == Me ? "you" : v.Owner!.DisplayName, v.OwnerId == Me ? v.SourceId : null, v.Kind.ToString(), v.Is360,
         v.OwnerId == Me ? v.Links.Count(l => l.IsActive(DateTimeOffset.UtcNow)) + v.Grants.Count : 0, Url($"/video/{v.Id}"),
         v.OwnerId == Me ? v.Taken : null, Names(v, TagKind.Album), Names(v, TagKind.Person), v.OwnerId == Me ? v.LookedAt is not null : null);
 

@@ -12,7 +12,7 @@
     <p role="status">Videos cannot be played at this internet address for now.@(Model.Download ? " You can download this one and watch it on your device." : "")</p>
     return;
 }
-<div class="player">
+<div class="player" data-around="@(Model.Is360 ? "" : null)">
     <video controls playsinline preload="metadata" poster="/media/@Model.Ticket/poster.jpg" data-stream="/media/@Model.Ticket/index.m3u8"
            controlslist="@Model.HiddenControls" disablepictureinpicture="@(!Model.Download)" data-protected="@(Model.Download ? "false" : "true")"></video>
     @if (!string.IsNullOrEmpty(Model.Watermark))

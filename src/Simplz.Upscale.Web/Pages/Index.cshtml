@@ -7,11 +7,11 @@
     else
     {
         <div class="row">
-            @if (Model.Mine.Count > 0) { <a class="button secondary" href="@Model.Here(true)">Share several</a> }
-            <label class="button" for="files">Upload videos</label>
+            @if (Model.Mine.Count > 0) { <a class="button secondary" href="@Model.Here(true)">Select</a> }
+            <label class="button" for="files">Upload</label>
         </div>
     }
-    <input id="files" class="visually-hidden" type="file" multiple accept="video/*,.mkv,.m4v,.avi,.mpg,.mpeg,.mts">
+    <input id="files" class="visually-hidden" type="file" multiple accept="video/*,audio/*,image/jpeg,image/png,image/webp,.mkv,.m4v,.avi,.mpg,.mpeg,.mts,.insv">
 </div>
 @if (Model.Message is not null) { <p class="notice" role="status">@Model.Message</p> }
 <div id="uploads" aria-live="polite"></div>
@@ -44,15 +44,18 @@
 }
 else if (Model.Mine.Count == 0)
 {
-    <p class="empty">No videos yet. Upload one to get started. Only you can see it until you share it.</p>
+    <div class="empty">
+        <p><strong>Start by uploading a video.</strong> Only you can see it until you share it.</p>
+        <ol><li>Upload videos, and also music or pictures if you like.</li><li>Open a video to improve its picture, cut out a clip or share it.</li><li>Put several together in a <a href="/projects">project</a>, with text and music.</li></ol>
+    </div>
 }
 @if (Model.Select && Model.Mine.Count > 0)
 {
     <form id="share-several" method="post" asp-page-handler="Share" class="share stack">
-        <p>Choose who may watch, then tick the videos below.</p>
+        <p>Tick videos below. Then make a project with them, or share them with someone.</p>
         <label class="check" data-all hidden><input type="checkbox"> <span>Tick all @Model.Mine.Count</span></label>
         <div class="suggest">
-            <label>Their name or email <input name="email" type="email" required autocomplete="off" role="combobox" aria-autocomplete="list"
+            <label>Their name or email <input name="email" type="email" autocomplete="off" role="combobox" aria-autocomplete="list"
                 aria-expanded="false" aria-controls="people" data-people="/?handler=People&q="></label>
             <ul id="people" role="listbox" aria-label="People" hidden></ul>
         </div>
@@ -60,7 +63,7 @@ else if (Model.Mine.Count == 0)
     </form>
 }
 <partial name="_Grid" model="Model.Mine" view-data='new ViewDataDictionary(ViewData) { ["Select"] = Model.Select }' />
-@if (Model.Select && Model.Mine.Count > 0) { <div class="finish"><button form="share-several">Share</button></div> }
+@if (Model.Select && Model.Mine.Count > 0) { <div class="finish row"><button form="share-several">Share</button><button form="share-several" formaction="/projects" class="secondary" data-any>Make a project</button></div> }
 @if (Model.Shared.Count > 0 && !Model.Select)
 {
     <h2>Shared with you</h2>

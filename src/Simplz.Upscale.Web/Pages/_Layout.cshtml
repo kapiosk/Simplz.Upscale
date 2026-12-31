@@ -4,7 +4,7 @@
 @{
     var signedIn = User.Identity?.IsAuthenticated == true && ViewData["Public"] is null;
     var me = Simplz.Upscale.Web.Media.Access.UserId(User);
-    var news = !signedIn ? 0 : await Db.Jobs.CountAsync(j => j.Video!.OwnerId == me && j.PreviewAt == null && (j.Status == RestoreStatus.Done || j.Status == RestoreStatus.Failed) && j.LastSeen > (j.Video.Owner!.JobsSeen ?? j.Created));
+    var news = !signedIn ? 0 : await Db.Edits.CountAsync(e => e.Video!.OwnerId == me && (e.Status == RestoreStatus.Failed || (e.Status == RestoreStatus.Done && e.ResultId != null)) && e.Ended > (e.Video.Owner!.JobsSeen ?? e.Created)) + await Db.Jobs.CountAsync(j => j.Video!.OwnerId == me && j.PreviewAt == null && (j.Status == RestoreStatus.Done || j.Status == RestoreStatus.Failed) && j.LastSeen > (j.Video.Owner!.JobsSeen ?? j.Created));
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -22,6 +22,7 @@
             <a class="brand" href="/">Simplz.Upscale</a>
             <nav>
                 <a href="/">Library</a>
+                <a href="/projects">Projects</a>
                 <a href="/jobs">Jobs @if (news > 0) { <span class="count" aria-label="@news new">@news</span> }</a>
                 <a href="/people">People</a>
                 @if (User.HasClaim(AdminClaim.Name, "true")) { <a href="/admin">Admin</a> }

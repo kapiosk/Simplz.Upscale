@@ -12,6 +12,8 @@ public static class CarSteps
     {
         EditKind.Mark360 => "Mark as 360 video",
         EditKind.Join360 => "Join into a 360 video",
+        EditKind.Clip => "Cut a clip",
+        EditKind.Project => "Make the video of a project",
         EditKind.Scan => "Passing cars: look for movement",
         EditKind.Find => "Passing cars: find the cars",
         EditKind.Make => "Passing cars: make the shots",

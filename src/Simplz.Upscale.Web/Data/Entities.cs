@@ -142,6 +142,7 @@ public sealed class Video
 
     /// <summary>Its file is marked as 360 video.</summary>
     public bool Is360 { get; set; }
+    public VideoKind Kind { get; set; }
 
     /// <summary>The AES-128 key of the streaming copy. It never goes into the bucket.</summary>
     public byte[] StreamKey { get; set; } = [];
@@ -257,7 +258,7 @@ public sealed class RestoreJob
     public bool Notified { get; set; }
 }
 
-public enum EditKind { Mark360, Join360, Scan, Find, Make, Blur, Export }
+public enum EditKind { Mark360, Join360, Scan, Find, Make, Blur, Export, Clip, Project }
 
 /// <summary>Work on a video that this app does itself: 360 video and shots of passing cars.</summary>
 public sealed class EditJob
@@ -284,7 +285,36 @@ public sealed class EditJob
 
     /// <summary>Time spent on it so far.</summary>
     public double Seconds { get; set; }
+
+    /// <summary>For clips and projects: what to make, as it was when the work was asked for.</summary>
+    public Guid? ProjectId { get; set; }
+    public string? Plan { get; set; }
+    public Timelines.Quality Quality { get; set; } = Timelines.Quality.Standard;
+
+    /// <summary>How much there is to make; with the time it took this tells how long the next one will take.</summary>
+    public double Work { get; set; }
+    public Guid? ResultId { get; set; }
+    public Video? Result { get; set; }
+    public DateTimeOffset? Ended { get; set; }
 }
+
+/// <summary>A timeline someone is working on. It only refers to videos, sounds and pictures of the library.</summary>
+public sealed class Project
+{
+    public Guid Id { get; set; }
+    public string OwnerId { get; set; } = "";
+    public string Title { get; set; } = "";
+
+    /// <summary>The timeline, and what it was before the last changes.</summary>
+    public string Data { get; set; } = "";
+    public List<string> Before { get; set; } = [];
+    public int Version { get; set; }
+    public DateTimeOffset Created { get; set; }
+    public DateTimeOffset Changed { get; set; }
+}
+
+/// <summary>Sounds and pictures are for projects. They are kept, shared and backed up like videos.</summary>
+public enum VideoKind { Video, Sound, Picture }
 
 /// <summary>What is known about the cars that pass in a video. Its pictures and shots are in the video's folder, under "cars".</summary>
 public sealed class CarProject

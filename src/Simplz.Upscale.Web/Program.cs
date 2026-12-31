@@ -50,8 +50,9 @@ services.AddMcpServer(o =>
 {
     o.ServerInfo = new() { Name = "simplz-upscale", Title = "Simplz.Upscale", Version = "1.0" };
     o.ServerInstructions = "The user's private home-video library. Videos often show family and children: create public links only when the user asks, and prefer short, view-only ones. " +
+        "To cut, join, layer or reframe videos, use create_project, look at a draft, then make the final video; cut_clip is quicker for one piece. " +
         "To make shots of cars that drive past, start with get_passing_cars; it says what to do next. Never share a shot in which a number plate can be read.";
-}).WithHttpTransport(o => o.Stateless = true).WithTools<LibraryTools>().WithTools<CarTools>();
+}).WithHttpTransport(o => o.Stateless = true).WithTools<LibraryTools>().WithTools<CarTools>().WithTools<ProjectTools>();
 
 services.AddRazorPages(o =>
 {
@@ -66,6 +67,7 @@ services.AddRouting(o => o.LowercaseUrls = true);
 services.AddScoped<Access>();
 services.AddScoped<Library>();
 services.AddScoped<Credits>();
+services.AddScoped<Simplz.Upscale.Web.Timelines.Projects>();
 services.AddScoped<Payments>();
 services.AddHttpClient("brevo", c => c.Timeout = TimeSpan.FromSeconds(20));
 services.AddHttpClient("stripe", c => c.Timeout = TimeSpan.FromSeconds(20));

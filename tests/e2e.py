@@ -1,43 +1,9 @@
 """End-to-end check of the web app. Usage: python tests/e2e.py <base url> <setup code> <worker token> <address of the fakes> [own]
 Needs tests/compose.fakes.yaml. "own" also tests an account's own bucket; it needs tests/compose.azure.yaml.
 Needs an empty app (it creates the first account) and ffmpeg on the PATH. Never run it against real data."""
-import base64, hashlib, hmac, html, http.client, http.cookiejar, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, http.client, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
-# Windows tries localhost as IPv6 first and then waits two seconds for each request.
-BASE, FAKES = (a.rstrip('/').replace('//localhost', '//127.0.0.1') for a in (sys.argv[1], sys.argv[4]))
-SETUP, WORKER, OWN = sys.argv[2], sys.argv[3], 'own' in sys.argv[5:]
-failed = []
-
-def check(name, ok, detail=''):
-    print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if not ok else ''), flush=True)
-    if not ok: failed.append(name)
-
-class Browser:
-    def __init__(self):
-        self.jar = http.cookiejar.CookieJar()
-        self.web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
-    def go(self, method, url, body=None, headers=None):
-        request = urllib.request.Request(url if url.startswith('http') else BASE + url, body, headers or {}, method=method)
-        for last in (False, True):
-            try: r = self.web.open(request, timeout=120); break
-            except urllib.error.HTTPError as e: r = e; break
-            except urllib.error.URLError as e:  # Docker on Windows now and then does not open a connection
-                if last or getattr(e.reason, 'winerror', 0) != 10060: raise
-                print('NOTE connection did not open, trying once more: ' + url[:80], flush=True)
-        data = r.read()
-        return r.status, data, r
-    def get(self, url, **h): return self.go('GET', url, headers=h)
-    def form(self, page, handler=None, **fields):
-        text = self.get(page)[1].decode()
-        fields['__RequestVerificationToken'] = re.search(r'__RequestVerificationToken" type="hidden" value="([^"]+)', text)[1]
-        url = page + (('&' if '?' in page else '?') + 'handler=' + handler if handler else '')
-        for _ in range(5):
-            result = self.go('POST', url, urllib.parse.urlencode(fields).encode(), {'Content-Type': 'application/x-www-form-urlencoded'})
-            if result[0] != 429: return result
-            time.sleep(20)  # the app limits form posts per minute
-        return result
-    def api(self, method, url, value=None):
-        return self.go(method, url, json.dumps(value).encode() if value is not None else b'', {'Content-Type': 'application/json'})
+from web import *
 
 password = secrets.token_urlsafe(12)
 owner, friend, stranger = Browser(), Browser(), Browser()
@@ -258,29 +224,13 @@ owner.form(restore + '?job=' + last['id'], 'Cancel')
 check('cancelling reaches the worker', worker.call(last['id'] + '/progress', {'percent': 1, 'stage': ''})[0] == 404 and worker.call(last['id'] + '/result', {'size': 5})[0] == 404)
 
 # MCP, with an access token per account
-class Mcp(Browser):
-    def __init__(self, token): super().__init__(); self.token = token
-    def rpc(self, method, params=None):
-        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params or {}}).encode()
-        status, data, r = self.go('POST', '/mcp', body, {'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'})
-        text = data.decode()
-        if 'event-stream' in (r.headers['Content-Type'] or ''): text = next(l[5:] for l in text.splitlines() if l.startswith('data:'))
-        return status, json.loads(text) if status == 200 else {}
-    def tool(self, name, **args):
-        answer = self.rpc('tools/call', {'name': name, 'arguments': args})[1]
-        result = answer.get('result') or {'isError': True, 'content': [{'text': json.dumps(answer.get('error'))}]}
-        text = result['content'][0]['text'] if result['content'] else '[]'
-        if result.get('isError'): return False, text
-        try: return True, json.loads(text)
-        except ValueError: return True, text
-def token(browser, name, **fields):
-    return re.search(r'su_[\w-]+', browser.form('/account/profile', 'Token', name=name, **fields)[1].decode())[0]
 reader, writer, foreign = Mcp(token(owner, 'Reader')), Mcp(token(owner, 'Writer', canChange='true')), Mcp(token(friend, 'Friend', canChange='true'))
 check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner.api('POST', '/mcp', {})[0] == 401)
 check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
 check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
 tools = {t['name']: t for t in writer.rpc('tools/list')[1]['result']['tools']}
-check('MCP offers its tools', set(tools) == {'make_360_video', 'get_passing_cars', 'look_at_passing_cars', 'scan_for_movement', 'find_passing_cars', 'choose_passing_cars', 'make_car_shots', 'choose_plates', 'add_car_shots_to_library', 'stop_video_step', 'list_videos', 'look_at_video', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account'}, set(tools))
+check('MCP offers its tools', set(tools) == {'make_360_video', 'get_passing_cars', 'look_at_passing_cars', 'scan_for_movement', 'find_passing_cars', 'choose_passing_cars', 'make_car_shots', 'choose_plates', 'add_car_shots_to_library', 'stop_video_step', 'list_videos', 'look_at_video', 'describe_video', 'get_video', 'list_jobs', 'start_restoration', 'cancel_job', 'create_share_link', 'remove_share_link', 'share_with_account', 'stop_sharing_with_account',
+    'cut_clip', 'list_projects', 'get_project', 'create_project', 'change_project', 'undo_project_change', 'make_project_video', 'stop_project_video', 'remove_project', 'upload_file', 'get_minutes'}, set(tools))
 ok, found_videos = reader.tool('list_videos', search='1987')
 check('MCP finds a video by title', ok and any(v['id'] == video for v in found_videos), found_videos)
 check('MCP search treats % as text', reader.tool('list_videos', search='%') == (True, []))
@@ -664,7 +614,7 @@ check('a person can say it is not a plate', not re.search(r'name="blur" value="[
 step('Export', together='false')
 result = newest('Red one')
 check('the car becomes a video in the library', result and 'data-stream' in wait(result) and '1920 × 1080' in html.unescape(owner.get('/video/' + result)[1].decode()))
-check('the time counts as processing', 'Editing a video' in own_page(owner))
+check('the time counts as processing', 'Red one' in html.unescape(own_page(owner)))
 owner.form(cars_page, 'Remove')
 check('the work can be removed, the videos stay', car_file(clip)[0] == 404 and 'Look for movement' in owner.get(cars_page)[1].decode() and owner.get('/video/' + result)[0] == 200)
 

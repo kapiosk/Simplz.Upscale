@@ -53,6 +53,9 @@ jobs:
           - storage: Azure
             files: compose.yaml:tests/compose.azure.yaml:tests/compose.fakes.yaml
             own: own
+          - storage: S3, projects
+            files: compose.yaml:tests/compose.fakes.yaml
+            test: projects
     env:
       COMPOSE_FILE: ${{ matrix.files }}
     steps:
@@ -71,7 +74,7 @@ jobs:
         run: |
           curl -sf --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8490/health
           setting() { grep "^$1=" .env | cut -d= -f2; }
-          python3 tests/e2e.py http://localhost:8490 "$(setting SETUP_CODE)" "$(setting WORKER_TOKEN)" http://localhost:8590 ${{ matrix.own }}
+          python3 tests/${{ matrix.test || 'e2e' }}.py http://localhost:8490 "$(setting SETUP_CODE)" "$(setting WORKER_TOKEN)" http://localhost:8590 ${{ matrix.own }}
       - if: failure()
         run: docker compose logs --tail 200 web
 

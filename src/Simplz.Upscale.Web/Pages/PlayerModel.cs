@@ -1,6 +1,6 @@
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed record PlayerModel(string Ticket, bool Download, string? Watermark)
+public sealed record PlayerModel(string Ticket, bool Download, string? Watermark, bool Is360 = false)
 {
     // The browser's own full screen would show the video without the name, so the page offers its own.
     public string? HiddenControls => (Download ? "" : "nodownload noremoteplayback") + (string.IsNullOrEmpty(Watermark) ? "" : " nofullscreen");

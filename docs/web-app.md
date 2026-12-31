@@ -17,7 +17,8 @@ The admin has an Admin page with totals, general limits and every account. It sh
 people's videos.
 
 **Processing minutes.** Off at first, so nobody has a limit. When it is on, each account gets a number of minutes per
-month (UTC). Minutes count while the worker is busy with that account's videos, previews included. Jobs that fail are free;
+month (UTC). Minutes count while the worker or the server is busy with that account's videos: restorations, previews, projects,
+clips, 360 video and passing cars. Account → Minutes and storage lists what each piece of work took. Jobs that fail are free;
 cancelled jobs cost the time they took. The admin can also give extra minutes, which are used after the monthly ones and
 do not expire. A job that has started always finishes, and what it uses beyond the balance is taken off the next minutes.
 Jobs of someone without minutes wait and do not hold up others.
@@ -59,6 +60,8 @@ Upload them in the browser. To add files that are already on the server, skip th
 ```
 docker compose run --rm -v "C:/Users/me/Videos:/import:ro" web import "/import/Holiday.mp4"
 ```
+
+Music, sounds and pictures (MP3, WAV, JPEG, PNG and more) can be uploaded too, for use in [projects](projects.md).
 
 Add `--owner <email>` before the file names when there are several accounts. Files already in the library are skipped.
 
@@ -107,8 +110,9 @@ cannot stop screen recording, or a skilled person who captures the stream while 
 
 The app is an MCP server at `/mcp`. Create an access token on the Account page; it shows the command that connects
 Claude Code. A token acts as the account that made it, and is read-only unless "Allow changes" is ticked. Claude can then
-list videos, look at pictures from them and describe them, start previews and restorations, follow or cancel jobs, join 360 recordings, make [shots of passing cars](passing-cars.md), and manage links and account shares. It cannot
-delete videos.
+list videos, look at pictures from them and describe them, start previews and restorations, follow or cancel jobs, upload files, make and change [projects](projects.md), cut clips, join 360 recordings, make
+[shots of passing cars](passing-cars.md), manage links and account shares, and say how many minutes everything took. It cannot
+delete videos. Its work costs the same minutes as work started on the pages.
 
 Claude on the web and phone need OAuth sign-in, which the app does not have yet.
 

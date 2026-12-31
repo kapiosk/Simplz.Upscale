@@ -18,7 +18,7 @@
                     @if (card.Video.Status == VideoStatus.Ready)
                     {
                         <img src="/media/@card.Ticket/poster.jpg" alt="" loading="lazy">
-                        <span class="length">@Show.Length(card.Video.Duration)</span>
+                        <span class="length">@(card.Video.Kind == VideoKind.Picture ? "Picture" : card.Video.Kind == VideoKind.Sound ? "Sound · " + Show.Length(card.Video.Duration) : (card.Video.Is360 ? "360 · " : "") + Show.Length(card.Video.Duration))</span>
                     }
                     else
                     {

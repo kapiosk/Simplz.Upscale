@@ -17,7 +17,7 @@ public sealed class Library(AppDb db, UserManager<AppUser> users, Credits credit
 
     public async Task<RestoreJob> AddJobAsync(Video video, RestoreSettings settings, double? previewAt)
     {
-        if (video.IsPreview || video.Status != VideoStatus.Ready) throw new RuleException("This video cannot be restored.");
+        if (video.IsPreview || video.Status != VideoStatus.Ready || video.Kind != VideoKind.Video) throw new RuleException("This video cannot be restored.");
         if (!settings.IsValid(video.Width, video.Height)) throw new RuleException("One of the settings is outside its range.");
         if (await db.Jobs.CountAsync(j => j.Video!.OwnerId == video.OwnerId && j.Status == RestoreStatus.Queued) >= MaxWaiting)
             throw new RuleException("There is a lot waiting already. Let some of it finish first.");

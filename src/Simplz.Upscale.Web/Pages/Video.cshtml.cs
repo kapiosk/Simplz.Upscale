@@ -6,16 +6,20 @@ using Simplz.Upscale.Web.Cars;
 using Simplz.Upscale.Web.Data;
 using Simplz.Upscale.Web.Media;
 using Simplz.Upscale.Web.Storage;
+using Simplz.Upscale.Web.Timelines;
 
 namespace Simplz.Upscale.Web.Pages;
 
-public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Stores stores, Library library, Editor editor, Credits credits) : PageModel
+public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Stores stores, Library library, Editor editor, Credits credits, Projects projects) : PageModel
 {
     public Video Video { get; private set; } = null!;
     public bool IsOwner { get; private set; }
     public EditJob? Edit { get; private set; }
     public Video? OtherLens { get; private set; }
     public PlayerModel Player { get; private set; } = null!;
+    public List<Project> Projects { get; private set; } = [];
+    public double ClipMinutes { get; private set; }
+    public string Facts => string.Join(" · ", ((string?[])[Video.Kind == VideoKind.Picture ? "Picture" : Show.Length(Video.Duration), Video.Kind == VideoKind.Sound ? "Sound" : $"{Video.Width} × {Video.Height}", Video.Is360 ? "360 video" : null, Show.Size(Video.Size)]).OfType<string>());
 
     [TempData] public string? Message { get; set; }
 
@@ -41,8 +45,40 @@ public sealed class VideoModel(AppDb db, SiteAddress address, Access access, Sto
     public async Task OnGetAsync()
     {
         if (IsOwner) (Edit, OtherLens) = (await Editor.OpenJobAsync(db, Video.Id), await Editor.OtherLensAsync(db, Video));
+        if (IsOwner)
+        {
+            Projects = await db.Projects.AsNoTracking().Where(p => p.OwnerId == Video.OwnerId).OrderByDescending(p => p.Changed).ToListAsync();
+            var around = Video.Is360 || Editor.IsLens(Video);
+            ClipMinutes = await projects.EstimateAsync(60 * 30 * (around ? 3840.0 * 1920 : Video.Width * Video.Height) / 1e6);
+        }
         var download = IsOwner || Video.Grants.Any(g => g.UserId == Access.UserId(User) && g.AllowDownload);
-        Player = new PlayerModel(access.UserTicket(HttpContext, Video.Id), download, download ? null : User.Identity!.Name);
+        Player = new PlayerModel(access.UserTicket(HttpContext, Video.Id), download, download ? null : User.Identity!.Name, Video.Is360);
+    }
+
+    public async Task<IActionResult> OnPostClipAsync(string? from, string? to, Quality quality, bool flat, Shape shape, int yaw, int pitch, int field = 90, int angle = 187)
+    {
+        try
+        {
+            if (!Times.TryRead(from, out var start) || !Times.TryRead(to, out var end)) throw new Library.RuleException("Write the times like 1:23.5.");
+            await projects.ClipAsync(Video, start, end, quality, flat, shape, yaw, pitch, field, angle);
+        }
+        catch (Library.RuleException e) { Message = e.Message; }
+        return RedirectToPage(new { Video.Id });
+    }
+
+    /// <summary>Puts this video into a new or an existing project and goes there.</summary>
+    public async Task<IActionResult> OnPostProjectAsync(Guid? project)
+    {
+        try
+        {
+            if (project is not { } id) return Redirect($"/project/{(await projects.CreateAsync(Video.OwnerId, null, [Video.Id])).Id}");
+            if (await projects.FindAsync(id, Video.OwnerId) is not { } known) return NotFound();
+            var timeline = Timeline.Read(known.Data);
+            Timelines.Projects.Add(timeline, Video, 0);
+            await projects.SaveAsync(known, known.Version, null, timeline);
+            return Redirect($"/project/{id}");
+        }
+        catch (Library.RuleException e) { Message = e.Message; return RedirectToPage(new { Video.Id }); }
     }
 
     public async Task<IActionResult> OnPostJoinAsync(int angle)
