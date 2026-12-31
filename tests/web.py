@@ -52,5 +52,5 @@ class Mcp(Browser):
         if result.get('isError'): return False, text
         try: return True, json.loads(text)
         except ValueError: return True, text
-def token(browser, name, **fields):
+def new_token(browser, name, **fields):
     return re.search(r'su_[\w-]+', browser.form('/account/profile', 'Token', name=name, **fields)[1].decode())[0]

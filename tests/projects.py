@@ -7,7 +7,7 @@ owner, friend = Browser(), Browser()
 check('first account', b'Your videos' in owner.form('/account/register', code=SETUP, name='Owner', email='owner@example.com', password=password)[1])
 invite = re.search(r'register\?code=([\w-]+)', owner.form('/people', 'Invite', note='Friend')[1].decode())[1]
 check('second account', b'Your videos' in friend.form('/account/register?code=' + invite, code=invite, name='Friend', email='friend@example.com', password=password)[1])
-claude, reader, foreign = Mcp(token(owner, 'Claude', canChange='true')), Mcp(token(owner, 'Reader')), Mcp(token(friend, 'Friend', canChange='true'))
+claude, reader, foreign = Mcp(new_token(owner, 'Claude', canChange='true')), Mcp(new_token(owner, 'Reader')), Mcp(new_token(friend, 'Friend', canChange='true'))
 folder = tempfile.mkdtemp()
 
 # ---------------------------------------------------------------- material

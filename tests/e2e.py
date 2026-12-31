@@ -224,7 +224,7 @@ owner.form(restore + '?job=' + last['id'], 'Cancel')
 check('cancelling reaches the worker', worker.call(last['id'] + '/progress', {'percent': 1, 'stage': ''})[0] == 404 and worker.call(last['id'] + '/result', {'size': 5})[0] == 404)
 
 # MCP, with an access token per account
-reader, writer, foreign = Mcp(token(owner, 'Reader')), Mcp(token(owner, 'Writer', canChange='true')), Mcp(token(friend, 'Friend', canChange='true'))
+reader, writer, foreign = Mcp(new_token(owner, 'Reader')), Mcp(new_token(owner, 'Writer', canChange='true')), Mcp(new_token(friend, 'Friend', canChange='true'))
 check('MCP needs a token', Mcp('su_wrong').rpc('tools/list')[0] == 401 and owner.api('POST', '/mcp', {})[0] == 401)
 check('token does not open the website', '/account/login' in Browser().get('/', Authorization='Bearer ' + writer.token)[2].url)
 check('token is not shown again', writer.token.encode() not in owner.get('/account/profile')[1])
@@ -269,7 +269,7 @@ def titled(name):
     id = json.loads(owner.api('POST', '/api/uploads', {'fileName': name, 'size': 5})[1])['id']
     result = details(id); owner.form('/video/' + id, 'Delete'); return result
 check('title gives the year', details(video)[0] == '1987', details(video))
-owner_token = Mcp(token(owner, 'Tagger', canChange='true'))
+owner_token = Mcp(new_token(owner, 'Tagger', canChange='true'))
 owner_token.tool('describe_video', videoId=video, albums=['Χριστούγεννα', 'Beach'], people=['Αλέξης', 'Jo'])
 read = {'Xmas 1990.mp4': ('1990-12', 'Χριστούγεννα', ''), 'Sam 1st Bday-2.m4v': ('', 'Birthdays', ''), 'VID_20140523_1080p.mp4': ('2014-05-23', '', ''), 'Beach με Αλεξη 14.6.2003.mov': ('2003-06-14', 'Beach', ''),
         'ΑΛΕΞΗΣ beach 1971-1975.mkv': ('1971', 'Beach', 'Αλέξης'), 'clip 1920x1080 2160p.mp4': ('', '', ''), 'Joanna 2099.mp4': ('', '', ''), 'Trip 31-02-2001.avi': ('2001', 'Travel', '')}
@@ -395,7 +395,7 @@ work(again, 3); newbie.form('/jobs?job=' + again['id'], 'Cancel')
 check('cancelled job costs the time it took', re.search(r'1\.\d minutes left', own_page(newbie)) is not None, own_page(newbie)[-1200:])
 newbie.form('/video/' + theirs, 'Link', label='Test', days='7')
 link = re.search(r'/s/[\w-]+', newbie.get('/video/' + theirs)[1].decode())
-newbie_token = Mcp(token(newbie, 'Newbie'))
+newbie_token = Mcp(new_token(newbie, 'Newbie'))
 check('share link and token work first', link and stranger.get(link[0])[0] == 200 and newbie_token.rpc('tools/list')[0] == 200)
 check('members cannot use admin actions', friend.go('POST', f'/admin?id={newbie_id}&handler=Suspend&on=True', b'')[0] in (400, 404))
 owner.form(f'/admin?id={newbie_id}&on=True', 'Suspend')
@@ -483,7 +483,7 @@ check('members find only people they know', 'owner@example.com' not in known and
 check('someone the video is shared with cannot search', people(friend, '') == 404)
 text = html.unescape(friend.get(page)[1].decode()) + html.unescape(friend.get('/?q=newbie')[1].decode())
 check('albums and people stay private', theirs in text and 'Μαρία' not in text and 'Χωριό' not in text and '1987-12' not in text and not found(friend, q='Μαρία'))
-newbie_token = Mcp(token(newbie, 'Details', canChange='true'))
+newbie_token = Mcp(new_token(newbie, 'Details', canChange='true'))
 r = newbie_token.tool('describe_video', videoId=theirs, people=['Μαρία', 'Νίκος'])
 check('Claude can describe videos and keeps the rest', 'Νίκος' in json.dumps(r, ensure_ascii=False) and 'Χωριό' in html.unescape(newbie.get(page)[1].decode()), r)
 check('Claude finds by person', theirs in json.dumps(newbie_token.tool('list_videos', search='Νίκος')))
@@ -614,7 +614,8 @@ check('a person can say it is not a plate', not re.search(r'name="blur" value="[
 step('Export', together='false')
 result = newest('Red one')
 check('the car becomes a video in the library', result and 'data-stream' in wait(result) and '1920 × 1080' in html.unescape(owner.get('/video/' + result)[1].decode()))
-check('the time counts as processing', 'Red one' in html.unescape(own_page(owner)))
+used = own_page(owner)
+check('the time of every step counts as processing', all(f'Passing cars: {what}: “Rally day' in used for what in ('find the cars', 'make the shots', 'blur plates', 'add to the library')), re.findall('Passing cars: [^<]*', used))
 owner.form(cars_page, 'Remove')
 check('the work can be removed, the videos stay', car_file(clip)[0] == 404 and 'Look for movement' in owner.get(cars_page)[1].decode() and owner.get('/video/' + result)[0] == 200)
 
