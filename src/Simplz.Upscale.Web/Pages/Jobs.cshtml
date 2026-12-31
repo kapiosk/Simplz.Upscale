@@ -2,6 +2,6 @@
 @model JobsModel
 @{ ViewData["Title"] = "Jobs"; }
 <h1>Jobs</h1>
-<p class="hint">This list updates by itself. Finished videos are added to your library.</p>
+<p class="hint">The newest is on top. This list updates by itself. Finished videos are added to your library.</p>
 <section id="jobs" data-refresh="/jobs?handler=List" aria-live="polite"><partial name="_Jobs" model="Model.View" /></section>
 @section Scripts { <script src="/jobs.js" asp-append-version="true" defer></script> }

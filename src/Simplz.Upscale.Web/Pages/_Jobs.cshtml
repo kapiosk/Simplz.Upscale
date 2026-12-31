@@ -19,76 +19,79 @@ else if (Model.Worker.PreviewsOnly)
 {
     <p class="hint">@(Model.ShowVideo ? "Nothing yet. Open a video in your library and choose what to do with it, or start a project." : "Previews and restorations of this video appear here.")</p>
 }
-@foreach (var edit in Model.Edits ?? [])
+@foreach (var work in Model.Newest)
 {
-    <div class="share">
-        <strong>@if (edit.ProjectId is { } project) { <a href="/project/@project">@(Model.Projects?.GetValueOrDefault(project) ?? "Project")</a> } else { <a href="/video/@edit.VideoId">@edit.Video!.Title</a> }</strong>
-        <strong class="minor">@Simplz.Upscale.Web.Cars.CarSteps.Name(edit.Kind)</strong>
-        @switch (edit.Status)
-        {
-            case RestoreStatus.Queued:
-                <small>Waiting for its turn</small>
-                break;
-            case RestoreStatus.Running:
-                <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
-                <small>@edit.Percent% · @edit.Stage@(TimeLeft.Of(edit) is { } left ? $" · {left}" : "")</small>
-                break;
-            case RestoreStatus.Done:
-                <small>Finished</small>
-                break;
-            case RestoreStatus.Failed:
-                <p class="error">@edit.Error</p>
-                break;
-            case RestoreStatus.Cancelled:
-                <small>Cancelled</small>
-                break;
-        }
-        <div class="row">
-            @if (edit is { Status: RestoreStatus.Done, ResultId: { } made }) { <a class="button" href="/video/@made">Watch the result</a> }
-            @if (edit.Kind is EditKind.Scan or EditKind.Find or EditKind.Make or EditKind.Blur or EditKind.Export) { <a href="/cars/@edit.VideoId">Open the passing cars</a> }
-            @if (edit.Status is RestoreStatus.Queued or RestoreStatus.Running)
+    if (work is EditJob edit)
+    {
+        <div class="share">
+            <strong>@if (edit.ProjectId is { } project) { <a href="/project/@project">@(Model.Projects?.GetValueOrDefault(project) ?? "Project")</a> } else { <a href="/video/@edit.VideoId">@edit.Video!.Title</a> }</strong>
+            <strong class="minor">@Simplz.Upscale.Web.Cars.CarSteps.Name(edit.Kind)</strong>
+            @switch (edit.Status)
             {
-                <form method="post" action="/jobs?handler=StopEdit&video=@edit.VideoId@(edit.ProjectId is { } p ? $"&project={p}" : "")" data-confirm="Stop this step? Its progress is lost.">@Html.AntiForgeryToken()<button class="link danger">Stop</button></form>
+                case RestoreStatus.Queued:
+                    <small>Waiting for its turn</small>
+                    break;
+                case RestoreStatus.Running:
+                    <progress max="100" value="@edit.Percent" aria-label="Progress"></progress>
+                    <small>@edit.Percent% · @edit.Stage@(TimeLeft.Of(edit) is { } left ? $" · {left}" : "")</small>
+                    break;
+                case RestoreStatus.Done:
+                    <small>Finished</small>
+                    break;
+                case RestoreStatus.Failed:
+                    <p class="error">@edit.Error</p>
+                    break;
+                case RestoreStatus.Cancelled:
+                    <small>Cancelled</small>
+                    break;
             }
+            <div class="row">
+                @if (edit is { Status: RestoreStatus.Done, ResultId: { } made }) { <a class="button" href="/video/@made">Watch the result</a> }
+                @if (edit.Kind is EditKind.Scan or EditKind.Find or EditKind.Make or EditKind.Blur or EditKind.Export) { <a href="/cars/@edit.VideoId">Open the passing cars</a> }
+                @if (edit.Status is RestoreStatus.Queued or RestoreStatus.Running)
+                {
+                    <form method="post" action="/jobs?handler=StopEdit&video=@edit.VideoId@(edit.ProjectId is { } p ? $"&project={p}" : "")" data-confirm="Stop this step? Its progress is lost.">@Html.AntiForgeryToken()<button class="link danger">Stop</button></form>
+                }
+            </div>
         </div>
-    </div>
-}
-@foreach (var job in Model.Jobs)
-{
-    var ready = job.Result?.Status == VideoStatus.Ready;
-    <div class="share">
-        @if (Model.ShowVideo) { <strong><a href="/video/@job.VideoId">@job.Video!.Title</a></strong> }
-        <strong class="@(Model.ShowVideo ? "minor" : null)">@(job.PreviewAt is { } at ? $"Preview from {Show.Length(at)}" : "Whole video")</strong>
-        <small>@job.Settings.Summary()</small>
-        @switch (job.Status)
-        {
-            case RestoreStatus.Queued:
-                <small>Waiting for its turn</small>
-                break;
-            case RestoreStatus.Running:
-                <progress max="100" value="@job.Percent" aria-label="Progress"></progress>
-                <small>@job.Percent% · @job.Stage@(TimeLeft.Of(job) is { } left ? $" · {left}" : "")</small>
-                break;
-            case RestoreStatus.Done when !ready && job.Result is { Status: not VideoStatus.Failed }:
-                <small>Finished, getting it ready to watch</small>
-                break;
-            case RestoreStatus.Done when !ready:
-                <small>@(job.Result is null ? "Finished; the result was deleted" : "The result could not be prepared for watching")</small>
-                break;
-            case RestoreStatus.Failed:
-                <p class="error">@job.Error</p>
-                break;
-            case RestoreStatus.Cancelled:
-                <small>Cancelled</small>
-                break;
-        }
-        <div class="row">
-            @if (ready) { <a class="button" href="/video/@job.ResultId">@(job.PreviewAt is null ? "Watch the result" : "Compare before and after")</a> }
-            <a href="/restore/@job.VideoId?from=@job.Id">Use these settings</a>
-            @if (job.Status is RestoreStatus.Queued or RestoreStatus.Running)
+    }
+    else if (work is RestoreJob job)
+    {
+        var ready = job.Result?.Status == VideoStatus.Ready;
+        <div class="share">
+            @if (Model.ShowVideo) { <strong><a href="/video/@job.VideoId">@job.Video!.Title</a></strong> }
+            <strong class="@(Model.ShowVideo ? "minor" : null)">@(job.PreviewAt is { } at ? $"Preview from {Show.Length(at)}" : "Whole video")</strong>
+            <small>@job.Settings.Summary()</small>
+            @switch (job.Status)
             {
-                <form method="post" action="@(Model.ShowVideo ? "/jobs" : $"/restore/{job.VideoId}")?handler=Cancel&job=@job.Id" data-confirm="Cancel this job? Its progress is lost.">@Html.AntiForgeryToken()<button class="link danger">Cancel</button></form>
+                case RestoreStatus.Queued:
+                    <small>Waiting for its turn</small>
+                    break;
+                case RestoreStatus.Running:
+                    <progress max="100" value="@job.Percent" aria-label="Progress"></progress>
+                    <small>@job.Percent% · @job.Stage@(TimeLeft.Of(job) is { } left ? $" · {left}" : "")</small>
+                    break;
+                case RestoreStatus.Done when !ready && job.Result is { Status: not VideoStatus.Failed }:
+                    <small>Finished, getting it ready to watch</small>
+                    break;
+                case RestoreStatus.Done when !ready:
+                    <small>@(job.Result is null ? "Finished; the result was deleted" : "The result could not be prepared for watching")</small>
+                    break;
+                case RestoreStatus.Failed:
+                    <p class="error">@job.Error</p>
+                    break;
+                case RestoreStatus.Cancelled:
+                    <small>Cancelled</small>
+                    break;
             }
+            <div class="row">
+                @if (ready) { <a class="button" href="/video/@job.ResultId">@(job.PreviewAt is null ? "Watch the result" : "Compare before and after")</a> }
+                <a href="/restore/@job.VideoId?from=@job.Id">Use these settings</a>
+                @if (job.Status is RestoreStatus.Queued or RestoreStatus.Running)
+                {
+                    <form method="post" action="@(Model.ShowVideo ? "/jobs" : $"/restore/{job.VideoId}")?handler=Cancel&job=@job.Id" data-confirm="Cancel this job? Its progress is lost.">@Html.AntiForgeryToken()<button class="link danger">Cancel</button></form>
+                }
+            </div>
         </div>
-    </div>
+    }
 }

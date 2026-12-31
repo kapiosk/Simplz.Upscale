@@ -9,7 +9,11 @@ using Simplz.Upscale.Web.Restore;
 namespace Simplz.Upscale.Web.Pages;
 
 /// <summary>What the list of jobs shows, for one video or for the whole library.</summary>
-public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance, List<EditJob>? Edits = null, Dictionary<Guid, string>? Projects = null);
+public sealed record JobsView(List<RestoreJob> Jobs, WorkerState Worker, bool ShowVideo, Credits.Balance Balance, List<EditJob>? Edits = null, Dictionary<Guid, string>? Projects = null)
+{
+    /// <summary>Restorations and other work together, the newest first.</summary>
+    public IEnumerable<object> Newest => Jobs.Select(j => (j.Created, Work: (object)j)).Concat((Edits ?? []).Select(e => (e.Created, Work: (object)e))).OrderByDescending(w => w.Created).Select(w => w.Work);
+}
 
 public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Credits credits, Timelines.Projects projects) : PageModel
 {
@@ -37,21 +41,18 @@ public sealed class JobsModel(AppDb db, WorkerState worker, Library library, Cre
         return RedirectToPage();
     }
 
-    /// <summary>Running first, then waiting in the order they will run, then the most recent finished ones.</summary>
+    /// <summary>The newest first, whatever kind of work it is. Unfinished work always shows, however old.</summary>
     private async Task LoadAsync()
     {
+        const int most = 40;
         var me = Access.UserId(User);
-        var mine = db.Jobs.AsNoTracking().Include(j => j.Video).Include(j => j.Result).Where(j => j.Video!.OwnerId == me);
-        var open = await mine.Where(j => j.Status == RestoreStatus.Running || j.Status == RestoreStatus.Queued)
-            .OrderBy(j => j.Status == RestoreStatus.Queued).ThenBy(j => j.PreviewAt == null).ThenBy(j => j.Created).ToListAsync();
-        var ended = await mine.Where(j => j.Status != RestoreStatus.Running && j.Status != RestoreStatus.Queued)
-            .OrderByDescending(j => j.Created).Take(30).ToListAsync();
+        var jobs = db.Jobs.AsNoTracking().Include(j => j.Video).Include(j => j.Result).Where(j => j.Video!.OwnerId == me).OrderByDescending(j => j.Created);
+        var steps = db.Edits.AsNoTracking().Include(e => e.Video).Where(e => e.Video!.OwnerId == me).OrderByDescending(e => e.Created);
+        var restores = await jobs.Where(j => j.Status == RestoreStatus.Running || j.Status == RestoreStatus.Queued).ToListAsync();
+        restores.AddRange(await jobs.Where(j => j.Status != RestoreStatus.Running && j.Status != RestoreStatus.Queued).Take(most).ToListAsync());
+        var edits = await steps.Where(e => e.Status == RestoreStatus.Running || e.Status == RestoreStatus.Queued).ToListAsync();
+        edits.AddRange(await steps.Where(e => e.Status != RestoreStatus.Running && e.Status != RestoreStatus.Queued).Take(most).ToListAsync());
         await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.JobsSeen, DateTimeOffset.UtcNow));
-        // 360 video and passing cars: what is going on now, and what ended in the last day.
-        var recent = DateTimeOffset.UtcNow.AddDays(-1);
-        var edits = await db.Edits.AsNoTracking().Include(e => e.Video)
-            .Where(e => e.Video!.OwnerId == me && (e.Status == RestoreStatus.Running || e.Status == RestoreStatus.Queued || e.Created > recent))
-            .OrderBy(e => e.Status == RestoreStatus.Running ? 0 : e.Status == RestoreStatus.Queued ? 1 : 2).ThenByDescending(e => e.Created).Take(30).ToListAsync();
-        View = new JobsView([.. open, .. ended], worker, true, await credits.BalanceAsync(me), edits, await db.Projects.Where(p => p.OwnerId == me).ToDictionaryAsync(p => p.Id, p => p.Title));
+        View = new JobsView(restores, worker, true, await credits.BalanceAsync(me), edits, await db.Projects.Where(p => p.OwnerId == me).ToDictionaryAsync(p => p.Id, p => p.Title));
     }
 }

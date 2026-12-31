@@ -199,6 +199,13 @@ p = finish(p['projectId'])
 out = original(p['resultVideoId']) if p['resultVideoId'] else ''
 check('a 360 project in the highest quality', out and 'equirectangular' in probe(out, 'stream_side_data=projection') and 'hevc' in probe(out, 'stream=codec_name') and '5760,2880' in probe(out, 'stream=width,height'), p)
 
+# ---------------------------------------------------------------- the order of jobs
+ok, waits = claude.tool('start_restoration', videoId=ids['Blue.mp4'], preset='tape')
+claude.tool('cut_clip', videoId=ids['Red.mp4'], **{'from': 0, 'to': 1}, quality='Draft')
+listed = re.findall(r'<strong class="minor">([^<]+)', html.unescape(owner.get('/jobs')[1].decode()))
+check('the newest job is on top, whatever kind it is', listed[0] == 'Cut a clip' and listed[1].startswith('Preview from') and listed[2] == 'Make the video of a project', listed[:5])
+clip_of(ids['Red.mp4'])
+
 # ---------------------------------------------------------------- minutes
 ok, minutes = reader.tool('get_minutes')
 used = [m['what'] for m in minutes['recent']]
